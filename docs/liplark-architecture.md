@@ -24,7 +24,7 @@
 | 模块 | 当前存在 | 后续工作 |
 |---|---|---|
 | models | CNVSRC 2023 原型、AV-ASR 研究模型 | 接入经过独立评估的纯视觉 checkpoint |
-| training | AV 预检；外置训练脚本与检查点保持原位置 | 保留可复现的版本后迁入独立训练入口 |
+| training | datasets：数据读取；experiments：AV预检；evaluation：CER指标；外置训练日志、检查点保留 | 保留可复现的版本后迁入独立训练入口 |
 | runtime | CLI、实时采集、裁剪与定稿 | 抽离持久推理服务，并发/取消/背压、统一 IPC |
 | apps/macos | Swift AX 输入桥接 | 原生 app、候选与确认 UI |
 | plugins/rime | 可选集成设计 | 先以模拟结果验证 Rime 端到端，再接真实服务 |
@@ -38,6 +38,6 @@
 
 ## 分发与兼容
 
-Monorepo，模块间以公开协议解耦；将来可独立发布插件或 SDK 再决定拆仓。历史 `av_asr.py`、`lipread.py`、`setup-model.sh`、`experiments/cnvsrc_av_preflight.py`、Swift 辅助脚本入口保留兼容。原本地 checkout 的目录名及历史数据路径暂不变，避免定时实验与缓存路径断开。
+Monorepo，模块间以公开协议解耦；将来可独立发布插件或 SDK 再决定拆仓。历史 `av_asr.py`、`lipread.py`、`setup-model.sh`、Swift 辅助脚本入口保留兼容。预检入口统一为 `python -m training.experiments.cnvsrc_av_preflight`；历史数据路径不变。旧本地目录名保留兼容链接，防止定时任务与虚拟环境路径断开。
 
 数据/权重不是仓库的一部分。公开应用前核对训练数据和权重的许可；上游限制研究/非商业用途的素材不能直接作为商业发布权重。

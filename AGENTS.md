@@ -24,7 +24,7 @@
 
 ## 模块边界与维护
 
-- `models/` 仅定义识别模型；`training/` 负责训练评估；`runtime/` 负责推理会话、采集与 IPC；`apps/macos/` 与 `plugins/rime/` 是各自独立的客户端。Rime 为可选集成，禁止成为模型或核心运行时的必需依赖。
+- `models/` 仅定义识别模型；`training/datasets/` 负责数据读取，`training/experiments/` 负责训练与消融，`training/evaluation/` 负责离线评测；`runtime/` 负责推理会话、采集与 IPC；`apps/macos/` 与 `plugins/rime/` 是各自独立的客户端。Rime 为可选集成，禁止成为模型或核心运行时的必需依赖。
 - 保持已有外部训练任务及历史模型导入路径兼容，迁移前核对现有任务；不移动本地数据、权重、checkpoint 或实验日志。
 - 新功能应有可复现的测试、`examples/` 使用例子和 `docs/` 说明。未实现的服务或插件必须标注计划状态，不宣称已运行。
 - IPC 设计须绑定输入会话及递增序列，取消/切换焦点后不得提交迟到结果；低置信候选需用户明确确认，不自动输入。

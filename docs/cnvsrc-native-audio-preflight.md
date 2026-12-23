@@ -52,7 +52,7 @@ C3：C0 + 语义后验 KL（相同字符词表的 CTC posterior，teacher 停梯
 ## 可复现入口
 
 ```sh
-PYTORCH_ENABLE_MPS_FALLBACK=0 OMP_NUM_THREADS=2 .venv/bin/python experiments/cnvsrc_av_preflight.py --dataset ~/workspace/datasets/Chinese-LiPS
+PYTORCH_ENABLE_MPS_FALLBACK=0 OMP_NUM_THREADS=2 .venv/bin/python -m training.experiments.cnvsrc_av_preflight --dataset ~/workspace/datasets/Chinese-LiPS
 ```
 
 当前状态：架构和权重 preflight 通过；待训练/验证同源中文 audio teacher，再执行对齐消融，尚无新的 CER。

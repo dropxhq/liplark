@@ -15,6 +15,10 @@ __pycache__/
 checkpoints/
 artifacts/
 datasets/
+!/training/datasets/
+# Only tracked Python loader source is allowed below training/datasets.
+/training/datasets/*
+!/training/datasets/*.py
 *.pt
 *.pth
 *.safetensors

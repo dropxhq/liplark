@@ -3,15 +3,14 @@ No training, no inference claim for randomly initialized audio front end.
 Use dataset locally; no network, camera, or weight writes.
 """
 import argparse
-import io
 import json
 from pathlib import Path
 import sys
-import wave
-import zipfile
 import torch
 import yaml
 import numpy as np
+
+from training.datasets.audio import read_pcm16_prefix
 
 def main():
     p = argparse.ArgumentParser()
@@ -45,11 +44,7 @@ def main():
         "vocabulary":len(tokens),"hidden":vcfg["adim"],"conformer_blocks":vcfg["elayers"],
     }),flush=True)
     assert torch.backends.mps.is_available()
-    with zipfile.ZipFile(base/"processed_train.zip") as z:
-        name = next(n for n in z.namelist() if n.endswith(".wav"))
-        with wave.open(io.BytesIO(z.read(name))) as w:
-            assert (w.getframerate(),w.getnchannels(),w.getsampwidth()) == (16000,1,2)
-            samples = np.frombuffer(w.readframes(min(w.getnframes(),32000)),dtype="<i2").copy()
+    samples = np.frombuffer(read_pcm16_prefix(base/"processed_train.zip"), dtype="<i2").copy()
     x = torch.from_numpy(samples).float().div_(32768.)
     # Crop to whole 640-sample/40ms frames using upstream frontend convention.
     x = x[:len(x)//640*640]

@@ -9,7 +9,9 @@ LipLark（默鸣，原 Silence Speeker）目标是面向 macOS 的本地静默�
 ```text
 models/              视觉识别及 AV-ASR 研究模型
 runtime/             实时采集、预处理、推理和旧版 CLI（IPC 服务待实现）
-training/experiments/ 可复现的训练/评估脚本及预检
+training/datasets/   数据集读取与训练数据预处理
+training/experiments/ 可复现实验脚本及预检
+training/evaluation/ 离线评测与指标（CER）
 plugins/rime/        可选 librime-visual 插件（设计阶段）
 apps/macos/          macOS 输入桥接及未来独立客户端
 scripts/             权重准备、工具脚本
@@ -19,7 +21,7 @@ docs/                研究、消融实验、架构和使用文档
 ```
 
 设计细节见 [架构与模块边界](docs/liplark-architecture.md)。
-原 `lipread.py`、`av_asr.py`、`setup-model.sh`、`唇语输入.command` 和旧预检路径保留兼容入口，既有外部训练目录与检查点不迁移。
+原 `lipread.py`、`av_asr.py`、`setup-model.sh`、`唇语输入.command` 保留兼容入口；预检统一使用 `python -m training.experiments.cnvsrc_av_preflight`，既有外部训练目录与检查点不迁移。
 数据和权重保留在 Git 之外；当前上游模型与语料具有研究/非商业使用限制，不应视为已具备商业发布许可。
 
 ## 在光标处输入（macOS）
