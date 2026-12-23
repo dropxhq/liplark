@@ -1,0 +1,25 @@
+.venv/
+.models/
+__pycache__/
+.DS_Store
+
+.venv-torch260-backup/
+
+# Local tooling, weights, datasets, and captures (do not commit).
+.idea/
+.ruff_cache/
+.pytest_cache/
+.env
+.env.*
+!.env.example
+checkpoints/
+artifacts/
+datasets/
+*.pt
+*.pth
+*.safetensors
+*.ckpt
+*.onnx
+*.wav
+*.mp4
+*.mov
