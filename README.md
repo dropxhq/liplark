@@ -98,3 +98,9 @@ text, truncated = av.transcribe(video_features=video_features, audio_features=au
 参见 [研究记录](docs/mandarin-visual-speech-research.md)。
 
 后续调优步骤见 [AV-ASR 训练计划](docs/av-asr-training-plan.md)。
+
+## License / 许可证
+
+The original LipLark source code is licensed under [Apache License 2.0](LICENSE). Third-party dependencies, model checkpoints, training datasets, and their derivatives remain subject to their own terms. This license does not grant commercial rights to research-only or non-commercial model/data assets.
+
+LipLark 自有源代码采用 Apache-2.0 许可证。第三方模型、权重、数据集及其衍生物仍遵守各自许可，不能因本仓库的代码许可证而取得额外商用授权。
