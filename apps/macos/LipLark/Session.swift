@@ -1,0 +1,59 @@
+import Foundation
+
+struct Reply: Codable {
+    let session: String
+    let seq: Int
+    let kind: String
+    let text: String
+}
+
+struct Session {
+    enum Phase { case idle, capturing, waiting, preview }
+    private(set) var phase = Phase.idle
+    private(set) var id = ""
+    private(set) var sequence = 0
+    private(set) var candidate = ""
+
+    mutating func start() -> String? {
+        guard phase == .idle else { return nil }
+        id = UUID().uuidString
+        phase = .capturing
+        return id
+    }
+
+    mutating func finish() {
+        if phase == .capturing { phase = .waiting }
+    }
+
+    mutating func receive(_ reply: Reply) -> Bool {
+        guard phase == .capturing || phase == .waiting,
+              reply.session == id, reply.seq > sequence else { return false }
+        switch reply.kind {
+        case "partial", "status":
+            break
+        case "final":
+            guard phase == .waiting, !reply.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            else { return false }
+            phase = .preview
+        case "error", "empty":
+            cancel()
+            return true
+        default:
+            return false
+        }
+        sequence = reply.seq
+        candidate = reply.text
+        return true
+    }
+
+    mutating func cancel() {
+        self = Session()
+    }
+
+    mutating func confirm(focusMatches: Bool, edited: String? = nil) -> String? {
+        defer { cancel() }
+        guard focusMatches, phase == .preview else { return nil }
+        let text = (edited ?? candidate).trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? nil : text
+    }
+}

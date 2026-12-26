@@ -2,18 +2,18 @@
 
 > An open-source visual speech input method for macOS, with optional Rime integration.
 
-LipLark（默鸣，原 Silence Speeker）目标是面向 macOS 的本地静默输入法。当前为实时唇读转文字研究原型，Rime 插件及独立服务尚未实现。用户启动摄像头后，系统持续定位面部与嘴部，读取连续的嘴唇运动，由视觉语音识别（Visual Speech Recognition，VSR）模型生成字幕。首版拟验证单人、正面或近正面、纯视频输入，优先评估普通话。
+LipLark（默鸣，原 Silence Speeker）目标是面向 macOS 的本地静默输入法。现有菜单栏 App 和本地识别进程均为研究原型，Rime 插件仍在设计中。用户启动摄像头后，系统持续定位面部与嘴部，读取连续的嘴唇运动，由视觉语音识别（Visual Speech Recognition，VSR）模型生成字幕。首版拟验证单人、正面或近正面、纯视频输入，优先评估普通话。
 
 ## 仓库结构
 
 ```text
 models/              视觉识别及 AV-ASR 研究模型
-runtime/             实时采集、预处理、推理和旧版 CLI（IPC 服务待实现）
+runtime/             采集、预处理、本地推理服务与旧版 CLI
 training/datasets/   数据集读取与训练数据预处理
 training/experiments/ 可复现实验脚本及预检
 training/evaluation/ 离线评测与指标（CER）
 plugins/rime/        可选 librime-visual 插件（设计阶段）
-apps/macos/          macOS 输入桥接及未来独立客户端
+apps/macos/          Swift 菜单栏客户端和辅助功能输入桥接
 scripts/             权重准备、工具脚本
 examples/            可运行示例及使用入口
 tests/               自动化测试
@@ -24,13 +24,37 @@ docs/                研究、消融实验、架构和使用文档
 原 `lipread.py`、`av_asr.py`、`setup-model.sh`、`唇语输入.command` 保留兼容入口；预检统一使用 `python -m training.experiments.cnvsrc_av_preflight`，既有外部训练目录与检查点不迁移。
 数据和权重保留在 Git 之外；当前上游模型与语料具有研究/非商业使用限制，不应视为已具备商业发布许可。
 
-## 在光标处输入（macOS）
+## 在光标处输入（macOS 菜单栏 App）
+
+在 Apple Silicon Mac（macOS 14+）安装 Xcode 命令行工具。先试模拟候选，只需要 Swift。
+
+```sh
+./scripts/build-macos.sh
+open artifacts/LipLark.app
+```
+
+从菜单栏的 LipLark 菜单选择「授权辅助功能…」，在系统设置中启用 LipLark。在「文本编辑」普通文本框中按住 **⌥ 空格**，松开查看候选，点击文字可修改。**回车确认一次，Esc 取消**。切换前台应用、输入框或选区会取消。模拟模式使用固定文字。
+
+启用本地识别前安装 Python 3.11、uv、Git、curl，在仓库根目录执行以下命令。App 引用本地环境与模型目录，默认路径分别为 `.venv/bin/python`、`.models`。构建时可指定 `LIPLARK_PYTHON` 和 `LIPLARK_MODELS` 的绝对路径。
+
+```sh
+uv sync --locked
+./setup-model.sh
+```
+
+菜单选「使用摄像头识别」并允许访问摄像头，等模型就绪再按住快捷键。看到「请无声说一句话」后开始，单句控制在 10 秒内，松开结束采集。候选逐次确认。默认本机识别，App 不存储视频、裁剪或候选。参见[使用与验收](docs/macos-input.md)及[离线对照](docs/macos-input.md#离线对照)。
+
+```sh
+uv run --locked python -m runtime.service --video sample.mp4
+```
+
+## 旧版自动写入脚本（macOS）
 
 双击仓库里的 `唇语输入.command`，或在终端执行 `./唇语输入.command`。模型加载后，看到倒计时提示时，在五秒内点击目标文本框（例如「文本编辑」中的空白文档）。首次使用时按系统提示授予辅助功能与摄像头权限。这个入口需要系统提供的 Swift 命令行工具。
 
 面向摄像头无声说普通话。程序每秒尝试生成临时字幕并显示在启动终端，每三秒将定稿文字插入绑定的文本框，光标处有选区时替换选区。嘴唇开合变化过小时跳过该段。写入前会核对焦点，目标已变更时结束输入。回到启动终端按 Ctrl+C 停止。部分应用的自定义编辑器不支持辅助功能写入，密码框也不作为目标。
 
-## 运行原型
+## 运行命令行原型
 
 需要 Apple Silicon Mac（macOS 14+）、Python 3.11、Git、curl 和 uv。仓库使用 `pyproject.toml` 和 `uv.lock` 管理依赖，当前锁定 PyTorch 2.16.0。安装步骤会下载依赖及约 963 MiB 的普通话模型权重。运行识别时仅使用本地 CPU，无需 API Key，摄像头和文件输入均只读取图像。
 
@@ -63,7 +87,7 @@ uv run --locked python -m runtime.legacy_cli --video sample.mp4 --reference '人
 
 ## 当前实现与验证
 
-原型使用 MediaPipe 跟踪单张脸，按眼睛、鼻子和嘴角估计仿射变换，截取 88 × 88 灰度嘴部图。CNVSRC 纯视觉模型按 25 fps 输入，使用联合 CTC / attention 解码，beam size 为 5。每秒尝试输出当前段的临时字幕，每三秒定稿，文件结束时处理尾段。固定分段可能截断词语。摄像头模式下推理积压会跳过更新并报告丢弃的整段数。
+旧版 CLI 使用 MediaPipe 跟踪单张脸，按眼睛、鼻子和嘴角估计仿射变换，截取 88 × 88 灰度嘴部图。CNVSRC 纯视觉模型按 25 fps 输入，使用联合 CTC / attention 解码，beam size 为 5。每秒尝试输出当前段的临时字幕，每三秒定稿，文件结束时处理尾段。固定分段可能截断词语。摄像头模式下推理积压会跳过更新并报告丢弃的整段数。
 
 模型使用 CNVSRC-Multi 权重，上游代码固定为 `91f85db`。安装脚本校验权重 SHA-256。上游许可限制研究和对比评估用途。[上游仓库和许可](https://github.com/DataoceanAI/CNVSRC2023Baseline/blob/91f85db4dcb8f7036d662e1538ce7c8a9c8a7804/LICENSE) · [权重](https://huggingface.co/DataOceanAI/CNVSRC2023Baseline)
 
