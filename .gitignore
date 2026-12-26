@@ -1,29 +1,64 @@
-.venv/
-.models/
+# Local environments, caches and editor state
+.venv*/
 __pycache__/
+*.py[cod]
 .DS_Store
-
-.venv-torch260-backup/
-
-# Local tooling, weights, datasets, and captures (do not commit).
 .idea/
 .ruff_cache/
 .pytest_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Local configuration and credentials
 .env
 .env.*
 !.env.example
-checkpoints/
-artifacts/
+*.p8
+*.p12
+*.key
+
+# Datasets and cached features
 datasets/
 !/training/datasets/
-# Only tracked Python loader source is allowed below training/datasets.
+# Keep the dataset readers and preparation scripts in Git.
 /training/datasets/*
 !/training/datasets/*.py
+*.npy
+*.npz
+*.pkl
+*.parquet
+
+# Model weights and experiment output
+.models/
+checkpoints/
+artifacts/
+runs/
+logs/
+*.log
+*.jsonl
+*.tfevents.*
 *.pt
 *.pth
 *.safetensors
 *.ckpt
 *.onnx
+*.mlpackage/
+*.mlmodelc/
+
+# Local recordings, mouth crops and transcripts
+captures/
+recordings/
+crops/
+subtitles/
 *.wav
+*.m4a
+*.flac
 *.mp4
 *.mov
+*.avi
+*.mkv
+*.webm
+*.srt
+*.vtt

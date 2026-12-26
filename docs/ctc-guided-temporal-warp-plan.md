@@ -1,0 +1,10 @@
+# Exp41: CTC-guided, fixed-budget monotone time resampling
+2026-12-26 00:03. Motivation: Exp39 improved frozen Qwen final CER from57.66 to53.60 through re-crop; Exp40 small lower-face motion did not improve. Test only temporal compression inside historical bridge, inspired by CIF-Query Bridge. **Not learned CIF or a transcript-length oracle.**
+- Control: exact historical frozen Exp39 recrop enhanced CNVSRC/native CTC/adapter+projector+Qwen LM, β=.3, beam4/K16/max96 KV; uniform interpolation at fixed historical sequence length (~13 tokens/s).
+- B: fixed output length same as A. Use only CNVSRC CTC nonblank probability, smooth 5-frame mean, normalize and cap density at 3 then mix .35 adaptive + .65 uniform. Sample monotone quantiles of accumulated density and linear-interpolate the same input features. No reference length or text, token-level prefix scoring unchanged. Near-zero activity falls back to uniform. No new parameters, no training.
+- Fixed predeclared pilot from historical647 manifest: first3 real by index for each11 speakers (33), first8 shuffled, first5 data still plus 3 synthetic still (49). Control exact output fields vs Exp39 all49 required. Independent recompute CER, EOS, static, per speaker; pilot ≥2pp real gain, no worse static or real EOS to qualify full647. Pilot is development diagnostic, not independent validation or goal. No repeat sweep if negative. For full reuse pilot records, compare historical Exp39 baseline 53.5986%.
+- Resource normal guard, only existing compact feature tensors, no full CTC cache.
+
+## 00:30 final verified
+49/49 results (33 true/1262 chars, 8 shuffled/327 chars, 8 static) independently verified; same output in controls vs Exp39.
+A uniform 654/1262 = 51.8225%; B adaptive 648/1262 = 51.3471%, gain 0.4754pp, 12 improved/15 worse/6 tied. Static both 0/8, true EOS both 33/33; shuffled CER112.2324→112.8440%, both 8/8 no EOS. No new full run: below 2pp gate. Historical full495 best remains53.5986%. No conclusion about learned CIF.
