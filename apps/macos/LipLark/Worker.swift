@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 
 final class Worker {
     private let process = Process()
@@ -30,8 +31,13 @@ final class Worker {
                     let reply = try JSONDecoder().decode(Reply.self, from: Data(line.utf8))
                     self?.onReply?(reply)
                 }
-            } catch {}
-            self?.onReply?(Reply(session: "", seq: 0, kind: "failed", text: ""))
+            } catch {
+                self?.onReply?(Reply(session: "", seq: 0, kind: "failed", text: "IPC_DECODE: 识别服务协议异常"))
+                return
+            }
+            guard let self else { return }
+            let detail = self.process.isRunning ? "WORKER_EOF" : "WORKER_EXIT (\(self.process.terminationStatus))"
+            self.onReply?(Reply(session: "", seq: 0, kind: "failed", text: detail))
         }
     }
 
@@ -44,8 +50,22 @@ final class Worker {
         }
     }
 
-    func close() {
+    func close(completion: (() -> Void)? = nil) {
         try? commands.fileHandleForWriting.close()
-        if process.isRunning { process.terminate() }
+        let child = process
+        if child.isRunning {
+            child.terminate()
+            // A native camera read or decoder can hang. Escalate only while
+            // the original Process still reports that it is running.
+            DispatchQueue.global().asyncAfter(deadline: .now() + 1) {
+                if child.isRunning { kill(child.processIdentifier, SIGKILL) }
+            }
+        }
+        if let completion {
+            DispatchQueue.global().async {
+                child.waitUntilExit()
+                DispatchQueue.main.async { completion() }
+            }
+        }
     }
 }

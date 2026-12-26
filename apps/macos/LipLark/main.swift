@@ -18,6 +18,10 @@ final class LipLark: NSObject, NSApplicationDelegate {
     private var timer: Timer?
     private var worker: Worker?
     private var ready = false
+    private var workerSession: String?
+    private var workerStopping = false
+    private var cameraRequested = false
+    private var captureReady = false
     private let camera = NSMenuItem(title: "使用摄像头识别", action: #selector(toggle), keyEquivalent: "")
     private var deadline = Date()
 
@@ -28,6 +32,7 @@ final class LipLark: NSObject, NSApplicationDelegate {
         menu.addItem(withTitle: "授权辅助功能…", action: #selector(authorize), keyEquivalent: "").target = self
         camera.target = self
         menu.addItem(camera)
+        menu.addItem(withTitle: "使用模拟候选", action: #selector(useMock), keyEquivalent: "").target = self
         menu.addItem(withTitle: "取消当前输入", action: #selector(cancel), keyEquivalent: "").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "退出默鸣", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
@@ -100,11 +105,14 @@ final class LipLark: NSObject, NSApplicationDelegate {
     private func begin() {
         guard session.phase == .idle else { return }
         guard AXIsProcessTrusted() else { show("需要辅助功能权限", "点菜单栏「默鸣」授权"); return }
-        guard worker == nil || ready else { show("正在准备识别器", "就绪后请重新按住快捷键"); return }
+        guard !workerStopping, worker == nil || ready else { show("正在准备识别器", "就绪后请重新按住快捷键"); return }
+        guard !cameraRequested || worker != nil else { show("识别服务不可用", "请从菜单重新启用摄像头识别"); return }
+        guard workerSession == nil else { show("上一句正在释放资源", "请稍后再试"); return }
         guard let field = Target() else { show("请选择可写入的普通文本框", "可先试用「文本编辑」"); return }
         guard keys.bind(.escape, kVK_Escape) else { show("Esc 已占用", "无法开始输入"); return }
         target = field
         let id = session.start()!
+        captureReady = worker == nil
         deadline = Date().addingTimeInterval(10)
         timer = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { [weak self] _ in
             guard let self else { return }
@@ -112,11 +120,19 @@ final class LipLark: NSObject, NSApplicationDelegate {
             if Date() >= self.deadline { self.cancel(); self.show("已超时", "请重新按住 ⌥ 空格") }
         }
         show(worker == nil ? "模拟模式  ·  松开预览" : "正在开启摄像头  ·  Esc 取消", "请稍候…")
-        worker?.send("start", id)
+        if let worker {
+            workerSession = id
+            worker.send("start", id)
+        }
     }
 
     private func finish() {
         guard session.phase == .capturing else { return }
+        if !captureReady {
+            cancel()
+            show("摄像头尚未就绪", "请等采集提示后再开始输入")
+            return
+        }
         session.finish()
         deadline = Date().addingTimeInterval(30)
         show("正在识别  ·  Esc 取消", "请稍候…")
@@ -132,25 +148,33 @@ final class LipLark: NSObject, NSApplicationDelegate {
         guard session.receive(reply) else { return }
         switch session.phase {
         case .idle:
+            abandonWorkerSession(reply.session)
             clear()
             show("未生成候选", reply.text)
         case .preview:
             guard keys.bind(.enter, kVK_Return) else { cancel(); show("回车键已占用", "请稍后重试"); return }
             deadline = Date().addingTimeInterval(60)
             show("点击可修改  ·  回车写入  ·  Esc 取消", reply.text, editable: true)
-        case .capturing, .waiting:
-            show("松开预览  ·  Esc 取消", reply.text)
+        case .capturing:
+            if reply.kind == "capture_ready" && !captureReady {
+                captureReady = true
+                deadline = Date().addingTimeInterval(10)
+            }
+            show(captureReady ? "松开预览  ·  Esc 取消" : "等待有效画面  ·  Esc 取消", reply.text)
+        case .waiting:
+            show("正在识别  ·  Esc 取消", reply.text)
         }
     }
 
     private func confirm() {
         guard session.phase == .preview else { return }
-        let text = line.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Read the live field editor, including edits not yet committed to NSTextField.
+        let text = (line.currentEditor()?.string ?? line.stringValue).trimmingCharacters(in: .whitespacesAndNewlines)
         let field = target
         let accepted = session.confirm(focusMatches: field?.matches() == true, edited: text)
         clear()
         guard let accepted else { return }
-        if field?.write(accepted) != true { show("写入失败", "请检查光标和辅助功能权限") }
+        if field?.write(accepted) != true { show("写入失败", "目标文本或选区已变化，请重新输入") }
     }
 
     private func clear() {
@@ -158,15 +182,51 @@ final class LipLark: NSObject, NSApplicationDelegate {
         timer = nil
         keys.clearSession()
         target = nil
+        panel.makeFirstResponder(nil)
         panel.orderOut(nil)
         line.stringValue = ""
+        captureReady = false
     }
 
     @objc private func cancel() {
         guard session.phase != .idle else { return }
-        if session.phase != .preview { worker?.send("cancel", session.id) }
+        abandonWorkerSession(session.id)
         session.cancel()
         clear()
+    }
+
+    private func abandonWorkerSession(_ id: String) {
+        guard workerSession == id, let current = worker else { return }
+        current.send("cancel", id)
+        // A blocked camera read/native inference may never observe the cancellation.
+        // Only an idle ack releases the busy slot; a watchdog replaces a stuck worker.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self, weak current] in
+            guard let self, let current, self.worker === current,
+                  self.workerSession == id else { return }
+            self.stopWorker(current, restart: true, message: "识别服务未及时释放，正在重启")
+        }
+    }
+
+    private func stopWorker(_ current: Worker, restart: Bool, message: String) {
+        guard worker === current else { return }
+        worker = nil
+        workerSession = nil
+        ready = false
+        workerStopping = true
+        camera.isEnabled = false
+        cancel()
+        show(restart ? "正在恢复识别器" : "正在关闭识别器", message)
+        current.close { [weak self] in
+            guard let self else { return }
+            self.workerStopping = false
+            self.camera.isEnabled = true
+            if restart {
+                self.startWorker()
+            } else {
+                self.camera.state = .off
+                self.show(self.cameraRequested ? "识别服务已停止" : "模拟模式", message)
+            }
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -178,14 +238,23 @@ final class LipLark: NSObject, NSApplicationDelegate {
 extension LipLark: NSMenuDelegate {
     func menuWillOpen(_ menu: NSMenu) { cancel() }
 
-    @objc private func toggle() {
+    @objc private func useMock() {
+        guard !workerStopping else { return }
+        cameraRequested = false
         cancel()
         if let current = worker {
-            worker = nil
-            ready = false
-            current.close()
-            camera.state = .off
+            stopWorker(current, restart: false, message: "按住 ⌥ 空格试用")
+        } else {
             show("模拟模式", "按住 ⌥ 空格试用")
+        }
+    }
+
+    @objc private func toggle() {
+        guard !workerStopping else { return }
+        cancel()
+        if let current = worker {
+            cameraRequested = false
+            stopWorker(current, restart: false, message: "按住 ⌥ 空格试用")
             return
         }
         switch AVCaptureDevice.authorizationStatus(for: .video) {
@@ -202,6 +271,11 @@ extension LipLark: NSMenuDelegate {
             show("需要摄像头权限", "请在系统设置中授权")
             return
         }
+        startWorker()
+    }
+
+    private func startWorker() {
+        cameraRequested = true
         do {
             let service = try Worker()
             worker = service
@@ -212,16 +286,24 @@ extension LipLark: NSMenuDelegate {
                 if reply.kind == "ready" && reply.session.isEmpty {
                     self.ready = true
                     self.show("摄像头模式已就绪", "按住 ⌥ 空格开始")
-                } else if reply.kind == "failed" {
-                    self.toggle()
-                    self.show("已返回模拟模式", "检查 Python 环境和权重")
+                } else if reply.kind == "failed" || reply.kind == "startup_error" {
+                    self.stopWorker(service, restart: false, message: reply.text)
+                } else if reply.kind == "idle" {
+                    if self.workerSession == reply.session {
+                        self.workerSession = nil
+                    }
                 } else {
                     self.receive(reply)
                 }
             }
             service.listen()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 90) { [weak self, weak service] in
+                guard let self, let service, self.worker === service, !self.ready else { return }
+                self.stopWorker(service, restart: false, message: "MODEL_TIMEOUT: 模型加载超时")
+            }
         } catch {
-            show("启动失败", "请检查本地 Python 环境")
+            camera.state = .off
+            show("启动失败", "PYTHON_START: 请检查本地 Python 环境")
         }
     }
 }

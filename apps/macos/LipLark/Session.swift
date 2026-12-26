@@ -29,7 +29,7 @@ struct Session {
         guard phase == .capturing || phase == .waiting,
               reply.session == id, reply.seq > sequence else { return false }
         switch reply.kind {
-        case "partial", "status":
+        case "partial", "status", "capture_ready":
             break
         case "final":
             guard phase == .waiting, !reply.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty

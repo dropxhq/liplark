@@ -7,6 +7,7 @@ from runtime.vision import FPS
 
 MAX_FRAMES = 10 * FPS
 MIN_FRAMES = 5
+MAX_MISSING = 3
 
 
 @dataclass
@@ -16,19 +17,24 @@ class Segment:
     last: float | None = None
     tick: float = 0
     generation: int = 0
+    missing: int = 0
 
     def reset(self):
         self.frames.clear()
         self.apertures.clear()
         self.generation += 1
         self.last = None
+        self.missing = 0
 
     def append(self, stamp, observation):
         if self.last is not None and not 0 < stamp - self.last <= .25:
             self.reset()
         if observation is None:
-            self.reset()
+            self.missing += 1
+            if self.missing > MAX_MISSING and self.frames:
+                self.reset()
             return
+        self.missing = 0
         if self.last is None:
             self.tick = stamp
         self.last = stamp
@@ -52,6 +58,7 @@ def recognize_segment(source, observe, model, stop, cancel, emit, metrics, clock
     seen = 0
     skipped = 0
     last_preview = 0
+    warned = False
     with ThreadPoolExecutor(max_workers=1) as pool:
         try:
             for stamp, frame in source:
@@ -65,11 +72,13 @@ def recognize_segment(source, observe, model, stop, cancel, emit, metrics, clock
                 had_frames = bool(segment.frames)
                 generation = segment.generation
                 segment.append(stamp, observe(frame))
-                if generation != segment.generation:
-                    last_preview = 0
-                    metrics["partial"] = None
-                    if segment.generation == 1 or had_frames:
-                        emit("status", "请保持单人正面，露出嘴部")
+                if generation != segment.generation and had_frames:
+                    # Never offer only the suffix of an interrupted utterance.
+                    emit("empty", "口型追踪中断，请重新输入整句")
+                    return
+                if not segment.frames and not warned:
+                    emit("status", "请保持单人正面，露出嘴部")
+                    warned = True
                 if pending and pending.done():
                     if submitted == segment.generation and not cancel.is_set():
                         text = pending.result().strip()
@@ -90,7 +99,7 @@ def recognize_segment(source, observe, model, stop, cancel, emit, metrics, clock
             metrics.update(processed=seen, skipped=skipped, capture_seconds=clock() - started)
         if cancel.is_set():
             return
-        if not segment.moving():
+        if segment.missing or not segment.moving():
             emit("empty", "有效口型过短或嘴部运动不足")
             return
         if pending and submitted == segment.generation and last_preview == len(segment.frames):

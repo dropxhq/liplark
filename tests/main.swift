@@ -6,6 +6,7 @@ func reply(_ id: String, _ seq: Int, _ kind: String, _ text: String = "你好") 
     Reply(session: id, seq: seq, kind: kind, text: text)
 }
 precondition(session.start() == nil)
+precondition(session.receive(reply(first, 1, "capture_ready", "就绪")))
 precondition(session.receive(reply(first, 2, "partial")))
 precondition(!session.receive(reply(first, 1, "partial")))
 precondition(!session.receive(reply(first, 3, "final")))

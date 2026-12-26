@@ -10,20 +10,30 @@ from runtime.utterance import recognize_segment
 from runtime.vision import FPS, crop, template
 
 
+class CaptureError(Exception):
+    """Known camera failure; message is safe to send to the UI."""
+
+
 def frames(source, stop, cancel):
     import cv2
     live = isinstance(source, int)
+    if stop.is_set() or cancel.is_set():
+        return
     cap = cv2.VideoCapture(source)
     try:
+        if stop.is_set() or cancel.is_set():
+            return
         if not cap.isOpened():
-            raise OSError("无法打开视频源")
+            raise CaptureError("CAMERA_OPEN: 无法打开视频源")
         rate = cap.get(cv2.CAP_PROP_FPS) or FPS
         index = 0
         while not stop.is_set() and not cancel.is_set():
             ok, frame = cap.read()
+            if stop.is_set() or cancel.is_set():
+                return
             if not ok:
                 if live:
-                    raise OSError("摄像头中断")
+                    raise CaptureError("CAMERA_READ: 摄像头中断")
                 return
             stamp = time.monotonic() if live else index / rate
             yield stamp, frame
@@ -34,13 +44,22 @@ def frames(source, stop, cancel):
 
 def capture(source, model, stop, cancel, emit, metrics):
     import mediapipe as mp
+    if stop.is_set() or cancel.is_set():
+        if not cancel.is_set():
+            emit("empty", "采集尚未就绪，请重新输入")
+        return
     reference = template()
     with mp.solutions.face_mesh.FaceMesh(max_num_faces=2, refine_landmarks=False) as tracker:
-        def observe(frame):
-            return crop(frame, tracker, reference)
+        ready = False
 
-        if not stop.is_set() and not cancel.is_set():
-            emit("status", "请无声说一句话")
+        def observe(frame):
+            nonlocal ready
+            observation = crop(frame, tracker, reference)
+            if observation is not None and not ready and not stop.is_set() and not cancel.is_set():
+                ready = True
+                emit("capture_ready", "请无声说一句话")
+            return observation
+
         recognize_segment(frames(source, stop, cancel), observe, model, stop, cancel, emit, metrics)
 
 
@@ -87,11 +106,17 @@ class Service:
 
         try:
             self.run(0, self.model, self.stop, self.cancel, emit, {"partial": None})
+        except CaptureError as exc:
+            emit("error", str(exc))
         except Exception:
-            emit("error", "检查摄像头权限、设备和模型")
+            emit("error", "INFERENCE: 识别失败，请检查模型与运行环境")
         finally:
             with self.lock:
                 self.active = None
+                # Always acknowledge completion, even after cancellation. The UI
+                # must not start a new session until resources are released.
+                seq += 1
+                self.output(session, seq, "idle", "")
 
     def close(self):
         self.command("cancel", self.active)
@@ -110,8 +135,14 @@ def main():
               file=channel, flush=True)
 
     with redirect_stdout(sys.stderr):
-        from models.cnvsrc import Recognizer
-        model = Recognizer()
+        try:
+            from models.cnvsrc import Recognizer
+            model = Recognizer()
+        except (Exception, SystemExit):
+            if args.video:
+                raise
+            output("", 0, "startup_error", "MODEL_LOAD: 检查 Python 依赖和模型权重")
+            return
         if args.video:
             metrics = {"partial": None}
             seq = 0

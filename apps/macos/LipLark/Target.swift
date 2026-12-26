@@ -11,6 +11,8 @@ struct Target {
     private let field: AXUIElement
     private let range: CFTypeRef
     private let pid: pid_t
+    private let selectedText: String?
+    private let fieldValue: String?
     private let selection = kAXSelectedTextAttribute as CFString
 
     init?() {
@@ -27,14 +29,37 @@ struct Target {
               read(field, kAXSubroleAttribute as CFString) as? String != "AXSecureTextField",
               AXUIElementIsAttributeSettable(field, selection, &writable) == .success,
               writable.boolValue,
-              let selected = read(field, kAXSelectedTextRangeAttribute as CFString) else { return nil }
+              let selected = read(field, kAXSelectedTextRangeAttribute as CFString),
+              CFGetTypeID(selected) == AXValueGetTypeID() else { return nil }
+        let axRange = selected as! AXValue
+        var offsets = CFRange(location: 0, length: 0)
+        guard AXValueGetValue(axRange, .cfRange, &offsets),
+              offsets.location >= 0, offsets.length >= 0 else { return nil }
+        let originalText = read(field, selection) as? String
+        guard offsets.length == 0 || originalText != nil else { return nil }
+        let originalValue = read(field, kAXValueAttribute as CFString) as? String
+        // A cursor with no selected text requires a readable value to detect
+        // changes at the same location. Unsupported controls fail closed.
+        guard offsets.length > 0 || originalValue != nil else { return nil }
+        selectedText = originalText
+        fieldValue = originalValue
         range = selected
         pid = owner
     }
 
     func matches() -> Bool {
-        guard let current = Target() else { return false }
-        return current.pid == pid && CFEqual(current.field, field) && CFEqual(current.range, range)
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return false }
+        // Query the original application, not the nonactivating preview panel's editor.
+        let application = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(application, 0.15)
+        guard let focused = read(application, kAXFocusedUIElementAttribute as CFString),
+              CFEqual(focused, field),
+              read(field, kAXSubroleAttribute as CFString) as? String != "AXSecureTextField",
+              let currentRange = read(field, kAXSelectedTextRangeAttribute as CFString),
+              CFEqual(currentRange, range),
+              (read(field, selection) as? String) == selectedText,
+              (read(field, kAXValueAttribute as CFString) as? String) == fieldValue else { return false }
+        return true
     }
 
     func write(_ text: String) -> Bool {
