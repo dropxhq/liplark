@@ -1,6 +1,5 @@
 # macOS 客户端
 
-- `InputField.swift` 与 `input_field.py`：旧版 Swift Accessibility 输入桥接，当前可由 `runtime.legacy_cli --type` 调用，需用户明确授予摄像头与辅助功能权限。
-- 原生独立 LipLark.app 尚未开发；待本地 IPC 服务可用后实现快捷键、候选确认、取消、焦点校验与状态 UI。
+`LipLark/` 为 Swift 菜单栏客户端。Keys 管理快捷键，Session 处理会话状态，Target 核验辅助功能目标，Worker 管理本地推理进程。构建和验证见[菜单栏输入说明](../../docs/macos-input.md)。
 
-插件与独立客户端共享运行时，但互不依赖。
+`InputField.swift` 和 `input_field.py` 是兼容原型的 Swift AX 桥接，供 `runtime.legacy_cli --type` 调用，会自动写入定稿。日常验证逐句确认请使用 App。

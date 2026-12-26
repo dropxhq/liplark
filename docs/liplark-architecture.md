@@ -9,7 +9,7 @@
                                      │
                  视觉编码器 / Adapter / Qwen3-ASR（models/）
                                      │
-摄像头 / 视频 → 采集及裁剪 → 实时推理服务（runtime/，未来 IPC）
+摄像头 / 视频 → 采集及裁剪 → 实时推理服务（runtime/，私有管道）
                                      │
                    ┌─────────────────┴────────────────┐
                    │                                  │
@@ -25,14 +25,14 @@
 |---|---|---|
 | models | CNVSRC 2023 原型、AV-ASR 研究模型 | 接入经过独立评估的纯视觉 checkpoint |
 | training | datasets：数据读取；experiments：AV预检；evaluation：CER指标；外置训练日志、检查点保留 | 保留可复现的版本后迁入独立训练入口 |
-| runtime | CLI、实时采集、裁剪与定稿 | 抽离持久推理服务，并发/取消/背压、统一 IPC |
-| apps/macos | Swift AX 输入桥接 | 原生 app、候选与确认 UI |
+| runtime | CLI、单句采集、裁剪、本地子进程与取消 | 设备兼容性和采集性能 |
+| apps/macos | Swift 菜单栏 App、编辑候选、确认与 AX 写入 | 跨应用兼容性实测 |
 | plugins/rime | 可选集成设计 | 先以模拟结果验证 Rime 端到端，再接真实服务 |
 
-## 计划中的本地 IPC（未实现）
+## 本地 IPC 与后续插件计划
 
-- 本地 Unix domain socket；限制到当前用户，权限最小化，不开放网络监听。
-- `start(session_id)`、`stop(session_id)`、`cancel(session_id)`；候选结果包含 session_id、单调序列号、partial/final、候选文本和可用置信字段。未校准分数不称置信度。
+- App 启动 Python 子进程，通过专用标准输入输出管道传输 JSON Lines。详细协议见 [runtime](../runtime/README.md)。多客户端共享服务仍在计划中。
+- `start(session)`、`stop(session)`、`cancel(session)`；候选结果包含 session、单调序列号、partial/final、候选文本。当前不发布置信度。
 - 停止/取消后丢弃迟到结果，切换焦点不自动提交；候选由用户确认后上屏。当前模型未达到独立验证 CER＜30%，禁止默认直接上屏。
 - Rime Processor 处理热键、Translator 提供候选、Filter 按上下文辅助排序；异步结果需前端实际验证（不能阻塞键盘处理）。参考 [Rime 插件示例](https://github.com/rime/librime-sample) 和 [Squirrel 异步扩展讨论](https://github.com/rime/squirrel/issues/1124)。
 

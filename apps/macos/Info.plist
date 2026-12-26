@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key><string>org.liplark.input</string>
+    <key>CFBundleExecutable</key><string>LipLark</string>
+    <key>CFBundleName</key><string>LipLark</string>
+    <key>CFBundleDisplayName</key><string>默鸣</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleShortVersionString</key><string>0.1.0</string>
+    <key>LSUIElement</key><true/>
+    <key>LSMinimumSystemVersion</key><string>14.0</string>
+    <key>NSCameraUsageDescription</key><string>按住快捷键时在本机读取嘴部动作，生成待确认的文字。</string>
+</dict>
+</plist>

@@ -1,0 +1,27 @@
+name: macOS checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-14
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Install locked dependencies
+        run: uv sync --locked --python 3.11
+      - name: Python tests (no model download)
+        run: uv run --locked python -m unittest discover -s tests -p 'test_*.py'
+      - name: Swift session tests
+        run: |
+          mkdir -p artifacts
+          swiftc apps/macos/LipLark/Session.swift tests/main.swift -o artifacts/session-test
+          artifacts/session-test
+      - name: Build and verify menu bar app
+        run: |
+          ./scripts/build-macos.sh
+          codesign --verify --strict artifacts/LipLark.app
