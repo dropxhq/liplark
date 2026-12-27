@@ -59,9 +59,20 @@ class Beam:
     zero_extensions: int = 0
 
 
+def repeated_character_excess(text, allowed=3):
+    """Count normalized complete characters beyond allowed identical run length."""
+    last = None
+    run = excess = 0
+    for ch in normalize(text):
+        run = run + 1 if ch == last else 1
+        excess += int(run > allowed)
+        last = ch
+    return excess
+
+
 def search(topk, mapper, scorer, char_ids, eos_ids, *, beta,
            beam_width=4, candidate_k=16, max_steps=96, length_penalty=0.0,
-           max_zero_extensions=2, batch_topk=None):
+           max_zero_extensions=2, batch_topk=None, repetition_penalty=0.0):
     """topk(token_tuple, K) returns (token_id, full-vocab log P) pairs.
 
     Byte fragments are carried until UTF-8 is complete. Every actual unknown
@@ -75,10 +86,14 @@ def search(topk, mapper, scorer, char_ids, eos_ids, *, beta,
         raise ValueError("invalid search parameters")
     if not math.isfinite(length_penalty) or length_penalty < 0 or max_zero_extensions < 0:
         raise ValueError("invalid length parameters")
+    if not math.isfinite(repetition_penalty) or repetition_penalty < 0:
+        raise ValueError("invalid repetition penalty")
     beams = [Beam((), "", b"", scorer.root)]
     counts = dict(invalid=0, pending_eos=0, invisible_limit=0, candidates=0, unknown=0, rebuilt=0)
     def rank(b):
         raw = fused_score(b.log_qwen, b.state, beta, eos=b.finished)
+        if repetition_penalty:
+            raw -= repetition_penalty * repeated_character_excess(b.text)
         return raw / max(1, len(b.tokens)) ** length_penalty
     for _ in range(max_steps):
         expanded = []

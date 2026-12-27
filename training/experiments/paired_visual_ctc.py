@@ -1,4 +1,5 @@
 """Local P1: matched native CTC adaptation followed by a frozen-Qwen bridge. No network."""
+from training.storage import save_checkpoint
 import argparse, collections, contextlib, hashlib, importlib.util, json, os, random, re
 import shutil, subprocess, sys, tempfile, time, unicodedata, zipfile
 from pathlib import Path
@@ -92,7 +93,7 @@ def main(args):
     charid={s:i for i,s in enumerate(chars)}
     def read(p): return torch.load(p,map_location='cpu',weights_only=True)
     def save(x,p):
-        tmp=p.with_suffix('.tmp');torch.save(x,tmp);tmp.replace(p)
+        save_checkpoint(x,p)
     def snapshot(module):
         return {k:v.detach().cpu() for k,v in module.state_dict().items()}
     # Never co-reside the audio/LM and visual models on the 36-GB machine.

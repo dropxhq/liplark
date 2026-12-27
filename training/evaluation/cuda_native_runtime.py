@@ -1,0 +1,42 @@
+"""CUDA runtime for local workstation experiments; no remote API or audio inference."""
+from pathlib import Path
+from types import SimpleNamespace
+import os, shutil, subprocess, time
+import torch
+
+def load_qwen(model_dir: Path):
+    from transformers import AutoTokenizer,Qwen3ASRForConditionalGeneration
+    assert torch.cuda.is_available()
+    device=torch.device("cuda:0")
+    model,info=Qwen3ASRForConditionalGeneration.from_pretrained(model_dir,local_files_only=True,trust_remote_code=False,dtype=torch.float32,attn_implementation="eager",output_loading_info=True)
+    assert not any(info.get(k) for k in ("missing_keys","mismatched_keys","unexpected_keys")),info
+    model.eval().requires_grad_(False)
+    model.model.language_model.to(device)
+    model.model.multi_modal_projector.to(device)
+    model.lm_head.to(device)
+    tok=AutoTokenizer.from_pretrained(model_dir,local_files_only=True,trust_remote_code=False)
+    proj=model.model.multi_modal_projector
+    assert proj.linear_1.in_features==896 and proj.linear_2.out_features==1024
+    prefix=tok.encode('<|im_start|>system\n<|im_end|>\n<|im_start|>user\n<|audio_start|>',add_special_tokens=False)
+    suffix=tok.encode('<|audio_end|><|im_end|>\n<|im_start|>assistant\nlanguage Chinese<asr_text>',add_special_tokens=False)
+    for s in ('<|audio_start|>','<|audio_end|>','<asr_text>','<|im_end|>'):
+        assert len(tok.encode(s,add_special_tokens=False))==1,s
+    eot=tok.convert_tokens_to_ids('<|im_end|>');stop_ids={eot,*model.generation_config.eos_token_id}
+    def embed(ids):return model.model.language_model.get_input_embeddings()(torch.tensor([ids],device=device,dtype=torch.long))
+    pre,suf=embed(prefix),embed(suffix)
+    return SimpleNamespace(model=model,tok=tok,proj=proj,pre=pre,suf=suf,embed=embed,stop_ids=stop_ids,eot=eot,device=device)
+
+class CudaGuard:
+    """Host RAM, VRAM, temperature, disk; bounded polling avoids a subprocess each token."""
+    def __init__(self,run):self.run=Path(run);self.last=0.;self.metrics={}
+    def __call__(self,start=False):
+        if not start and time.monotonic()-self.last<2:return self.metrics
+        mem={k:int(v.split()[0]) for l in Path("/proc/meminfo").read_text().splitlines() if ":" in l for k,v in [l.split(":",1)]}
+        avail=mem["MemAvailable"]/mem["MemTotal"];swap=(mem["SwapTotal"]-mem["SwapFree"])/1024
+        disk=shutil.disk_usage(self.run).free/2**30
+        line=subprocess.check_output(["nvidia-smi","--query-gpu=temperature.gpu,memory.used,memory.total","--format=csv,noheader,nounits"],text=True,timeout=5).splitlines()[0]
+        temp,used,total=map(float,line.split(","))
+        self.metrics=dict(host_available=avail,swap_mib=swap,disk_gib=disk,gpu_temp=temp,gpu_used_mib=used,gpu_total_mib=total)
+        if avail<(.35 if start else .25) or swap>256 or disk<20 or temp>=82 or total-used<768:
+            raise RuntimeError(f"CUDA resource guard stopped: {self.metrics}")
+        self.last=time.monotonic();return self.metrics

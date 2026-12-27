@@ -2,6 +2,7 @@
 The 4 component-dev speakers are held out of this adapter, not guaranteed held
 out of historical pretraining. No official validation or locked-set training.
 """
+from training.storage import save_checkpoint
 import argparse,csv,hashlib,json,os,pathlib,random,sys,time
 from training.datasets.select_raw_face_train_ranges import guard
 from training.evaluation.cer import normalize,edit_distance
@@ -75,7 +76,7 @@ def main():
     with torch.no_grad():
         f,mo,_=load(fit[0]);assert torch.equal(adapter(f,mo),f)
     def save(o,p):
-        tmp=p.with_suffix(".tmp");torch.save(o,tmp);tmp.replace(p)
+        save_checkpoint(o,p)
     path=run/f"{a.arm}-final.pt";latest=run/f"{a.arm}-latest.pt"
     if a.phase=="eval":
         if a.arm!="base":

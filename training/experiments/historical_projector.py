@@ -1,4 +1,5 @@
 """Exp34: change only the copied visual projector of the 57.6584% checkpoint."""
+from training.storage import save_checkpoint
 import argparse,copy,csv,hashlib,json,os,pathlib,random,sys,time,math
 from training.evaluation.cer import normalize,edit_distance
 from training.evaluation.ctc_prefix_experiment import sha
@@ -80,7 +81,7 @@ def main():
     config=dict(train_manifest=ms,reference_manifest=REFSHA,source_bridge=BRIDGE,bridge_weight_sha=bs,original_projector_sha=orig,model=MODEL,lr=2e-6,steps=2176,seed=20261225,kd=.3,temperature=2.,static_ce=.5,eos_weight=2.,clip=1.,weight_decay=.01)
     def unchanged():assert weight_sha(bridge)==bs and weight_sha(q.proj)==orig
     def save(obj,path):
-        tmp=path.with_suffix(".tmp");torch.save(obj,tmp);tmp.replace(path)
+        save_checkpoint(obj,path)
     latest=a.run/"B-latest.pt";final=a.run/"B-final.pt"
     def checkpoint(n):return dict(n=n,config=config,visual_projector={k:v.detach().cpu() for k,v in vis.state_dict().items()},projector_sha=weight_sha(vis))
     def restore(d):

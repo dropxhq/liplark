@@ -1,6 +1,7 @@
 """Experiment36: matched continuation from 31A, phone/viseme auxiliary CTC.
 Train fit only; evaluate dev only. Character CTC is a diagnostic, Qwen remains final output.
 """
+from training.storage import save_checkpoint
 import argparse,collections,csv,hashlib,json,os,pathlib,random,sys,tempfile,time,zipfile
 from training.evaluation.cer import normalize,edit_distance
 from training.experiments.paired_visual_ctc import resource_snapshot,evaluate_guard
@@ -72,7 +73,7 @@ def main():
             terms.append(F.ctc_loss(lp.transpose(0,1).cpu(),torch.tensor(t),torch.tensor([f.shape[1]]),torch.tensor([len(t)]),blank=0,zero_infinity=False).to(device))
         return terms
     def save(obj,path):
-        tmp=path.with_suffix(".tmp");torch.save(obj,tmp);tmp.replace(path)
+        save_checkpoint(obj,path)
     def feature(r,z,path):
         path.write_bytes(z.read(f"processed_train/{r['id']}.mp4"));cap=cv2.VideoCapture(str(path));frames=[]
         try:

@@ -1,4 +1,5 @@
 """Experiment32: matched independent visual projector train/freeze ablation."""
+from training.storage import save_checkpoint
 import argparse,copy,csv,hashlib,json,os,pathlib,random,sys,time
 from training.evaluation.cer import normalize,edit_distance
 from training.experiments.speaker_invariant_ctc import MANIFEST,sha
@@ -53,7 +54,7 @@ def main():
     config=dict(arm=a.arm,cache=CACHE,teacher=MODEL,teacher_config=tv["config"],bridge_initial=weight_sha(bridge),projector_initial=original_sha,steps=2080,adapter_lr=2e-5,projector_lr=2e-6 if a.arm=="B" else 0,seed=4119,order_seed=7372,kd=.3,static_ce=.5,eos_weight=2,weight_decay=.01,clip=1.)
     def read(path):return torch.load(path,map_location="cpu",weights_only=True)
     def save(v,path):
-        tmp=path.with_suffix(".tmp");torch.save(v,tmp);tmp.replace(path)
+        save_checkpoint(v,path)
     def state(module):return {k:p.detach().cpu() for k,p in module.state_dict().items()}
     final=run/f"{a.arm}-bridge-final.pt";latest=run/f"{a.arm}-bridge-latest.pt"
     def checkpoint(n):return dict(config=config,n=n,bridge=state(bridge),visual_projector=state(vis),original_projector_sha=weight_sha(q.proj))

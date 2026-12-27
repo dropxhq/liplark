@@ -1,4 +1,5 @@
 """Exp49: fit-only acoustic unit codebook and CTC label feasibility, no hard time alignment."""
+from training.storage import save_checkpoint
 import argparse,collections,csv,hashlib,json,os,pathlib,random,statistics
 from training.datasets.select_raw_face_train_ranges import guard
 from training.evaluation.cer import normalize
@@ -56,7 +57,7 @@ def main():
   hist.update(units);allrows.append(dict(id=i,speaker=s,units=units,frames=frames,audio_steps=len(v),shard=shard,text_sha=hashlib.sha256(texts[i].encode()).hexdigest()))
  assert len(allrows)>=461 and len(hist)>=48
  manifest={"source_sha":sha(sp),"meta_sha":sha(met),"fit_only":True,"seed":490026,"rows":allrows}
- out=a.run/"unit-labels.json";out.write_text(json.dumps(manifest,ensure_ascii=False));torch.save({"center":center,"codebook":c,"manifest_sha":sha(out)},a.run/"codebook.pt")
+ out=a.run/"unit-labels.json";out.write_text(json.dumps(manifest,ensure_ascii=False));save_checkpoint({"center":center,"codebook":c,"manifest_sha":sha(out)},a.run/"codebook.pt")
  summary=dict(state="verified_preflight",source_shards=len(paths),fit_seen=len(seen),presampled=len(chosen),labels=len(allrows),speakers=len({r["speaker"] for r in allrows}),unit_types=len(hist),median_units=statistics.median(len(r["units"]) for r in allrows),median_audio_steps=statistics.median(r["audio_steps"] for r in allrows),max_unit_fraction=max(hist.values())/sum(hist.values()),drops=dict(drops),manifest_sha=sha(out),codebook_sha=sha(a.run/"codebook.pt"))
  (a.run/"preflight-summary.json").write_text(json.dumps(summary,indent=2));print(json.dumps(summary,indent=2))
 if __name__=="__main__":main()

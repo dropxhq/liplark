@@ -62,3 +62,9 @@ subtitles/
 *.webm
 *.srt
 *.vtt
+
+# Local training weights, run logs and caches
+/data/
+
+# Ignore local runtime model symlink as well as directory
+/.models

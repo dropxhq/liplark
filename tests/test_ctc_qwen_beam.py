@@ -48,3 +48,26 @@ class BeamTest(unittest.TestCase):
         b,c=search(lambda ids,k:[(0,0.)],m,s,{"<unk>":1},{99},beta=0,max_steps=5)
         self.assertIsNone(b)
         self.assertEqual(c["invisible_limit"],1)
+
+    def test_repetition_soft_penalty_and_no_forced_eos(self):
+        from training.evaluation.ctc_qwen_beam import repeated_character_excess
+        self.assertEqual(repeated_character_excess("人人人人人好好好"),2)
+        self.assertEqual(repeated_character_excess("人人人"),0)
+        self.assertEqual(repeated_character_excess("你你你你"),1)
+        m=mapper("人".encode(),"好".encode())
+        s=IncrementalPrefixScorer([[math.log(.4),math.log(.3),math.log(.2),math.log(.1)]]*12)
+        def topk(ids,k):
+            if len(ids)<3:return [(0,0.)]
+            if len(ids)==3:return [(0,math.log(.6)),(1,math.log(.4))]
+            return [(99,0.)]
+        args=dict(beta=0,beam_width=1,candidate_k=2,max_steps=5)
+        a,ac=search(topk,m,s,{"人":1,"好":2,"<unk>":3},{99},**args)
+        same,sc=search(topk,m,s,{"人":1,"好":2,"<unk>":3},{99},repetition_penalty=0.,**args)
+        b,_=search(topk,m,s,{"人":1,"好":2,"<unk>":3},{99},repetition_penalty=1.,**args)
+        self.assertEqual((a,ac),(same,sc))
+        self.assertEqual(a.text,"人人人人")
+        self.assertEqual(b.text,"人人人好")
+        self.assertTrue(a.finished and b.finished)
+        z,_=search(lambda ids,k:[(0,0.)],m,s,{"人":1,"<unk>":3},{99},repetition_penalty=1.,beta=0,max_steps=6)
+        self.assertFalse(z.finished)
+        self.assertEqual(z.text,"人人人人人人")

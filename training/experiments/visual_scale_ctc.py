@@ -1,6 +1,7 @@
 """Experiment37: shared first epoch, second epoch repeats 2048 Vs 2048 new.
 Train fit only; evaluate dev only. Character CTC is a diagnostic; Qwen remains final output.
 """
+from training.storage import save_checkpoint
 import argparse,collections,csv,hashlib,json,os,pathlib,random,sys,tempfile,time,zipfile
 from training.evaluation.cer import normalize,edit_distance
 from training.experiments.paired_visual_ctc import resource_snapshot,evaluate_guard
@@ -59,7 +60,7 @@ def main():
         assert s["config"]==config
         head.load_state_dict(s["head"]);blocks.load_state_dict(s["blocks"])
     def save(obj,path):
-        tmp=path.with_suffix(".tmp");torch.save(obj,tmp);tmp.replace(path)
+        save_checkpoint(obj,path)
     def feature(r,z,path):
         raw=z.read(f"processed_train/{r['id']}.mp4")
         if "video_sha" in r:assert hashlib.sha256(raw).hexdigest()==r["video_sha"]
