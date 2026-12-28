@@ -7,6 +7,10 @@
 - 摄像头字幕：`uv run --locked python -m runtime.legacy_cli --camera 0`（需要摄像头权限）。
 - 现有输入框实验：`./唇语输入.command`（需要摄像头与辅助功能权限，仍是研究原型）。
 
+## 系统输入法示例
+
+在仓库根目录执行 `just install` 和 `just status`，在「文本编辑」的空白文档中切换至「默鸣唇语」。按 ⌥⇧ 回车，再按 2，检查文档仍为空。按空格后应仅出现「你好，这是默鸣。」。再次按 ⌥⇧ 回车，按 Esc 放弃，文档不应改变。此例不打开摄像头，不依赖 Python 和权重。详见[原生输入源说明](../docs/macos-ime.md)。
+
 ## 菜单栏 App 与本地识别
 
 ```sh
@@ -15,7 +19,13 @@ open artifacts/LipLark.app
 uv run --locked python -m runtime.service --video /path/to/one-sentence.mp4
 ```
 
-模拟模式中，授权辅助功能后在「文本编辑」按住 ⌥ 空格，松开修改模拟候选，按回车确认或 Esc 取消。文件回放命令只输出识别事件和耗时。见[端到端验收步骤](../docs/macos-input.md)。Rime 插件仍处于设计阶段。
+模拟模式中，授权辅助功能后在「文本编辑」按住 ⌥ 空格，松开后按 ⌥2，点击上方文字将第二条改为「你好，默鸣」。按 ⌥1 再按 ⌥2，检查改动仍在。按回车仅写入「你好，默鸣」，或按 Esc 放弃整组。若快捷键冲突，直接点击候选行。文件回放命令只输出识别事件和耗时。定稿事件示例如下。
+
+```json
+{"session":"replay","seq":3,"kind":"final","text":"你好","alternatives":["您好","你好啊"]}
+```
+
+见[端到端验收步骤](../docs/macos-input.md)。Rime 插件仍处于设计阶段。
 
 
 ## 离线研究指标

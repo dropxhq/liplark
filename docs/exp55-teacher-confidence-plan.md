@@ -1,0 +1,16 @@
+# Exp55 — reference-confidence weighted teacher distillation
+
+Exp54 indicates the native last-layer visual representation is easiest to decode with equal-budget linear probes; no replacement with midlayer alone. Test a different supervision hypothesis: real-audio teacher can be highly accurate as a transcriber while teacher-forced token knowledge is not equally reliable. Cached teacher T=2 probabilities from same train-only 512/144 fit speakers: 11,356 non-EOS reference tokens, 85.64% top-1 match; 12.44% have cached reference probability lower bound <.2, 23 reference IDs outside top64. Median .966; 10th percentile .094. Preflight sha-pins teacher and feature files, exact reference tokenization, checks distribution and speaker split; no train/test leakage; conservative 0 lower bound for omitted ref (not exact probability). Meets preregistered >=5% low-confidence or >5% top1 mismatch criterion.
+
+Both A/B resume exact Exp39 pretrained 3.286M bridge (same historical official-crop cached features), same 512 real/16 still, two epochs 1088 steps, seed550126, LR2e-5. All CNVSRC, audio tower, native projector, LM, CTC, Qwen text output remain frozen. Same CE, EOS weight2, static .5 CE and T2 top64+tail KL ×4, KD coefficient .3. A uniform KD; B multiplies per-token KD by .25 + cached reference-token probability lower bound, normalizes within clip to identical EOS-weighted sum. CE unchanged; no filtering or sample selection by score, no signals from audio/reference in inference. Distinct from previous global lambda sweep; isolates *allocation* of teacher signal. Training shared seed/data, same parameters/optimizer/budget (separate serialized workers). Evaluate fixed historical33/1262 chars,8 shuffled,5 real still+3 previous static placeholders with same raw recrop and original CTC prefix fusion beta .3 beam4 top16 max96. Exact historical control replay before comparisons, paired bootstrap by speaker, EOS/static and latency. No final promotion without >=2pp pilot gain vs Exp39 and consistent full dev/independent held-out; attribute KD weighting benefit only if B vs A >=2pp. No retraining audio, no concurrent jobs. If neither improves, stop this weighting branch; investigate more fundamental bridge architecture or stronger visual pretraining rather than sweeping coefficients.
+## 结论55：按教师token置信度重新分配蒸馏权重未改善识别
+
+512条fit真实视频、144位说话人、16静态，1088步/组，冻结Exp39增强CNVSRC和Qwen音频塔/原native projector/LM/CTC；仅warm-start 3.286M bridge训练，LR2e-5。缓存真实音频教师11356非EOS token中参考top1 85.64%，12.44%的参考token概率下界<.2（温度2，23个不在top64），不是自由解码CER。两组同CE、.3 KD、温度2、EOS权重2；B按.25+参考token概率下界给KD重新分配权重并归一化为和A一样总权重。固定33真实/1262字及8乱序、5真实静态+3历史占位，原始重裁，与同一Exp39原Qwen输出/CTC prefix fusion逐条复现。
+
+| 方案 | 模型结构/Loss | 训练数据集/预算 | 评估指标 |
+| --- | --- | --- | --- |
+| Exp39历史 | 原bridge及冻结Qwen输出 | 无新增 | 51.8225%（654/1262），静态0/8 |
+| A | 原bridge续训，均匀KD .3 | 512+16，两轮1088步 | 50.8716%（642/1262），静态0/8 |
+| B | 同A，仅token置信加权KD | 同A | 51.9017%（655/1262），静态0/8 |
+
+A相对历史改善0.9509pp（95%说话人聚类CI -1.2687~4.1453），B相对A变差1.0301pp（改善CI -2.7193~0.3776，5好/10坏/18平），B相对历史变差0.0792pp。真实EOS皆33/33，静态逐条无输出，乱序CER112.23/112.84/112.23%，均8条未EOS。此小规模控制不支持置信加权收益，也不否定所有教师过滤技术；门槛2pp未达，不扩全量，最终495最佳仍53.5986%。停止窄KD权重扫参；转向直接负责视频时序压缩的query resampler，而非在后面的bridge上附加独立残差分支。

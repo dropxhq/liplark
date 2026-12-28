@@ -12,6 +12,8 @@ final class LipLark: NSObject, NSApplicationDelegate {
                                 styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
     private let hint = NSTextField(labelWithString: "")
     private let line = NSTextField(string: "")
+    private var choices = [NSButton]()
+    private var choiceKeys = false
     private let keys = Keys()
     private var session = Session()
     private var target: Target?
@@ -22,6 +24,7 @@ final class LipLark: NSObject, NSApplicationDelegate {
     private var workerStopping = false
     private var cameraRequested = false
     private var captureReady = false
+    private let accessibility = NSMenuItem(title: "打开辅助功能设置…", action: #selector(authorize), keyEquivalent: "")
     private let camera = NSMenuItem(title: "使用摄像头识别", action: #selector(toggle), keyEquivalent: "")
     private var deadline = Date()
 
@@ -29,7 +32,9 @@ final class LipLark: NSObject, NSApplicationDelegate {
         item.button?.title = "默鸣"
         let menu = NSMenu()
         menu.addItem(withTitle: "按住 ⌥ 空格 · 松开预览", action: nil, keyEquivalent: "")
-        menu.addItem(withTitle: "授权辅助功能…", action: #selector(authorize), keyEquivalent: "").target = self
+        accessibility.target = self
+        menu.addItem(accessibility)
+        menu.addItem(withTitle: "在访达中显示默鸣", action: #selector(revealApp), keyEquivalent: "").target = self
         camera.target = self
         menu.addItem(camera)
         menu.addItem(withTitle: "使用模拟候选", action: #selector(useMock), keyEquivalent: "").target = self
@@ -57,10 +62,19 @@ final class LipLark: NSObject, NSApplicationDelegate {
         line.frame = NSRect(x: 18, y: 18, width: 384, height: 38)
         line.font = .systemFont(ofSize: 21, weight: .medium)
         line.usesSingleLineMode = true
+        line.delegate = self
         line.isBezeled = false
         line.drawsBackground = false
         view.addSubview(hint)
         view.addSubview(line)
+        for index in 0..<3 {
+            let button = NSButton(radioButtonWithTitle: "", target: self, action: #selector(selectChoice(_:)))
+            button.tag = index
+            button.isHidden = true
+            button.cell?.lineBreakMode = .byTruncatingTail
+            view.addSubview(button)
+            choices.append(button)
+        }
         keys.action = { [weak self] key, down in
             guard let self else { return }
             switch (key, down) {
@@ -68,6 +82,9 @@ final class LipLark: NSObject, NSApplicationDelegate {
             case (.trigger, false): self.finish()
             case (.escape, true): self.cancel()
             case (.enter, true): self.confirm()
+            case (.first, true): self.choose(0)
+            case (.second, true): self.choose(1)
+            case (.third, true): self.choose(2)
             default: break
             }
         }
@@ -78,6 +95,40 @@ final class LipLark: NSObject, NSApplicationDelegate {
         }
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(cancel),
             name: NSWorkspace.didActivateApplicationNotification, object: nil)
+    }
+
+    @objc private func selectChoice(_ sender: NSButton) { choose(sender.tag) }
+
+    private func choose(_ index: Int) {
+        guard session.phase == .preview, index != session.selected else { return }
+        guard target?.matches() == true else { cancel(); return }
+        let draft = line.currentEditor()?.string ?? line.stringValue
+        guard let next = session.select(index, editing: draft) else { return }
+        panel.makeFirstResponder(nil)
+        line.stringValue = next
+        updateChoices()
+    }
+
+    private func updateChoices() {
+        let count = session.drafts.count > 1 ? session.drafts.count : 0
+        let extra = CGFloat(count * 28)
+        // Keep the lower edge clear of the Dock as the list expands.
+        panel.setFrame(NSRect(origin: panel.frame.origin, size: NSSize(width: 420, height: 112 + extra)),
+                       display: false)
+        hint.frame.origin.y = 68 + extra
+        line.frame.origin.y = 18 + extra
+        for button in choices {
+            let i = button.tag
+            button.isHidden = i >= count
+            button.title = ""
+            button.state = .off
+            if i < count {
+                button.frame = NSRect(x: 18, y: 12 + CGFloat(count - i - 1) * 28, width: 384, height: 24)
+                let prefix = choiceKeys ? "⌥\(i + 1)  " : ""
+                button.title = prefix + (session.drafts[i].isEmpty ? "（已清空）" : session.drafts[i])
+                button.state = i == session.selected ? .on : .off
+            }
+        }
     }
 
     private func show(_ title: String, _ text: String, editable: Bool = false) {
@@ -97,14 +148,22 @@ final class LipLark: NSObject, NSApplicationDelegate {
         }
     }
 
+    @objc private func revealApp() {
+        NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+    }
+
     @objc private func authorize() {
-        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true]
-        _ = AXIsProcessTrustedWithOptions(options as CFDictionary)
+        // The system trust prompt can be suppressed after the first request.
+        // Open the privacy pane directly on every click, including retries.
+        let pane = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!
+        if !NSWorkspace.shared.open(pane) {
+            show("请手动打开系统设置", "隐私与安全性 → 辅助功能")
+        }
     }
 
     private func begin() {
         guard session.phase == .idle else { return }
-        guard AXIsProcessTrusted() else { show("需要辅助功能权限", "点菜单栏「默鸣」授权"); return }
+        guard AXIsProcessTrusted() else { show("需要辅助功能权限", "默鸣 → 打开辅助功能设置…"); return }
         guard !workerStopping, worker == nil || ready else { show("正在准备识别器", "就绪后请重新按住快捷键"); return }
         guard !cameraRequested || worker != nil else { show("识别服务不可用", "请从菜单重新启用摄像头识别"); return }
         guard workerSession == nil else { show("上一句正在释放资源", "请稍后再试"); return }
@@ -139,7 +198,8 @@ final class LipLark: NSObject, NSApplicationDelegate {
         if let worker {
             worker.send("stop", session.id)
         } else {
-            let mock = Reply(session: session.id, seq: 1, kind: "final", text: "你好，这是默鸣输入测试。")
+            let mock = Reply(session: session.id, seq: 1, kind: "final", text: "你好，这是默鸣输入测试。",
+                             alternatives: ["你好，这是默鸣。", "你好，正在测试唇语输入。"])
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { self.receive(mock) }
         }
     }
@@ -154,7 +214,9 @@ final class LipLark: NSObject, NSApplicationDelegate {
         case .preview:
             guard keys.bind(.enter, kVK_Return) else { cancel(); show("回车键已占用", "请稍后重试"); return }
             deadline = Date().addingTimeInterval(60)
-            show("点击可修改  ·  回车写入  ·  Esc 取消", reply.text, editable: true)
+            choiceKeys = session.drafts.count > 1 && keys.bindChoices(session.drafts.count)
+            updateChoices()
+            show("点击文字修改  ·  回车写入  ·  Esc 取消", session.candidate, editable: true)
         case .capturing:
             if reply.kind == "capture_ready" && !captureReady {
                 captureReady = true
@@ -185,6 +247,7 @@ final class LipLark: NSObject, NSApplicationDelegate {
         panel.makeFirstResponder(nil)
         panel.orderOut(nil)
         line.stringValue = ""
+        updateChoices()
         captureReady = false
     }
 
@@ -235,8 +298,21 @@ final class LipLark: NSObject, NSApplicationDelegate {
     }
 }
 
+extension LipLark: NSTextFieldDelegate {
+    func controlTextDidChange(_ notification: Notification) {
+        guard session.phase == .preview, session.drafts.count > 1 else { return }
+        let index = session.selected
+        let text = line.currentEditor()?.string ?? line.stringValue
+        let prefix = choiceKeys ? "⌥\(index + 1)  " : ""
+        choices[index].title = prefix + (text.isEmpty ? "（已清空）" : text)
+    }
+}
+
 extension LipLark: NSMenuDelegate {
-    func menuWillOpen(_ menu: NSMenu) { cancel() }
+    func menuWillOpen(_ menu: NSMenu) {
+        cancel()
+        accessibility.title = AXIsProcessTrusted() ? "辅助功能已授权 · 打开设置…" : "打开辅助功能设置…"
+    }
 
     @objc private func useMock() {
         guard !workerStopping else { return }

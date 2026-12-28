@@ -161,3 +161,79 @@ No motion-specific benefit: 27 component-dev clips 1117 chars; Base65.0850, mout
 - 08:55 Exp50 A verified 62.1822% vs62.3093% (+0.1271pp), static0/32. B continuation started; no new final Qwen result.
 
 - 09:02 Astra 6.2 全实验复盘：优先Exp50B后做Exp39/候选视觉+配套CTC四格诊断；规模化同ID原始重裁视觉端训练；真像素下半脸双路。完整计划 docs/astra-research-review-20261226.md。
+
+- 09:05 Max approved Exp51–53. Execution manifest fixed for Exp51 before seeing B result; feature, crossed decoder and independent verification scripts compiled. Exp52/53 bounded acquisition and fairness plans saved in docs/exp51-53-execution-plan.md.
+
+- 09:10 Exp50B final verified: 61.9877% vs62.3093% starting point, 0.3216pp, static0/32; no promotion. Exp51 four-way diagnostic begun.
+
+- 09:30 Exp51 four-way verified A51.8225 B50.0792 C53.0903 D51.9017%. B only +1.7433pp, CI crosses zero; no promotion. Exp52 bounded raw fit range collection launched.
+
+2026-12-26 10:31 Exp52 source pool verified: 512/512 8MiB network windows (4GiB cap), 1,165 new clips / 106 fit speakers; combined with prior 117 = 1,282 distinct clips / 110 fit speakers, 978,395,238 bytes retained. Independently verified all file SHA/CRC, ffprobe and official training metadata/text/processed IDs, no dev/locked/val overlap. Combined manifest SHA 1ffab30888dce2277bda3a77e2e4f63f32579adebd816a8fa2c29eaf7ce04f73. Raw range worker exited 0 and archived. CPU guarded scale_fit_recrop started; verify_scale_fit_recrop.py checks complete paired cache, masks, causal grid, duration delta, and shared eligibility (>=98% tracking, absolute duration delta <=150ms), before any model inference or training. Both arms will use identical eligible sample IDs. No new CER yet.
+
+2026-12-26 11:03 Exp52 paired recrop verification finished: 1,282 clips/110 fit speakers, 329432/329433 tracked frames, 1,281 fully tracked clips; all 1,282 eligible at the preregistered >=98% and <=150ms thresholds. Raw-minus-official duration range -86.7 to -53.3ms. Matched training manifest 1a15854718ac57cb6d8776db79509f9bb8ffcea4a6ec392ae50bb0c94aed0a3f; same 1282 real+32 first-frame still, 1314 steps per arm, same seed and min(raw,official) frame grid for training only, no CTC-infeasible exclusions. Start from exact Exp39 enhanced CNVSRC and native CTC; last block and CTC head trainable (5e-6/2e-5, AdamW, clip1, explicit CPU CTC), frozen remaining encoder & Qwen, no alignment or audio. Both use the same 495 raw-recrops (19730 chars) and 58 verified real-pixel still controls; 6 still controls without suitable tracked first frames omitted from both component evaluations, not counted as negatives; preserve the full historical 64 for eventual end-to-end comparison with placeholders explicitly labeled. Serial guarded runner local.liplark.scale-recrop-ctc launched, A real/still gradient smoke passed. CTC paired verification with speaker bootstrap CIs; no promotion solely on intermediate CER. If B >=2pp vs A and static0, proceed to fixed end-to-end Qwen A/B pilot, full495 only if justified with no static/EOS regression; original audio/LM unchanged.
+
+## 结论52：重裁域扩大训练仅有小幅视觉收益，不晋级
+
+固定Exp39增强视觉编码器和原生字符CTC头作为共同起点；1282条/110位fit说话人，同源全脸与官方口型配对，329432/329433跟踪帧通过，训练1282真实+32静态，1314步/组、最后1层14.2M及CTC头、LR5e-6/2e-5，原音频/Qwen未动。两组相同495重裁开发片段19730字、58真实有效静态（6条不具备可靠首帧同排除）。这是中间视觉CTC，不是最终Qwen CER。
+
+| 方案 | 模型结构/Loss | 训练数据集/预算 | 评估指标 |
+| --- | --- | --- | --- |
+| Exp39历史视觉基线 | 增强CNVSRC+原生字符CTC | 既有权重，不新增训练 | 58.7734% CTC（11596/19730） |
+| A 原官方裁剪 | 相同视觉最后一层+CTC微调 | 1282+32，1314步，同时间网格 | 58.5960%（11561/19730），宏58.7388%，静态0/58 |
+| B 全脸校正后重裁 | 同A，只改变训练视频裁剪 | 同A | 58.3933%（11521/19730），宏58.5268%，静态0/58 |
+
+B相对A少40编辑、改善0.2027pp（说话人聚类bootstrap 95%区间0.0670–0.3450pp），97条改善、61条退化、337条持平，两组整句正确均0。相对历史CTC改善0.3801pp，远小于预定2pp门槛，不晋级或宣称最终CER下降。现有53.5986%最终Qwen基线保持。扩大重裁域已覆盖110位说话人，下一轮测试真正全脸下半脸像素时序，而非再次调整裁剪或小损失。
+
+2026-12-26 11:32 Exp53 bounded complementary lower-face pixel cache launched (local.liplark.lower-face-pixels). 1282 fit + 495 unique historical dev clips; never train on dev/locked/test. Fixed 6 eye/nose affine (no lip/chin stabilization) on canonical 150px square x55/y81, output 96x96. Constant mask x20:76 y32:72, all lip landmarks must lie inside with 2px margin; failed observations stored as zero with explicit validity, no model-dependent selection. Match existing raw25Hz source time and mouth cache; verify_lower_face_pixels independently validates SHA, CRC, mask, grids, provenance, coverage. Training eligibility only >=98% second-stream tracking; evaluation keeps all fixed495, including missing validation tracking (zero residual when unavailable). Use same fit IDs and 32 still controls when possible. Main Exp39 mouth encoder/native CTC/bridge frozen initially. Capacity-matched auxiliary pixel temporal branch: A downsample/resize same mouth to96 and compute adjacent-frame differences; B same spatial/temporal CNN on masked lower-face pixels; common valid-mask and same seed, steps, losses. Both project to 768-dimensional zero-initialized residual added to unchanged mouth sequence (initially exact baseline); signed frame differences rather than appearance to reduce static identity, zero out invalid pair deltas, no residual for static or invalid. Evaluate aligned B vs zero/shuffled B to determine synchronous visual contribution; keep original mouth features for static/shuffle control and Qwen output. Train char CTC through frozen native head, actual branch gradients and update checks, no audio/LM updates. Independent dev495 CTC and 58 genuine still controls, paired speaker bootstrap and eventual Qwen pilot/full with original bridge/head only if useful. If second-stream coverage much lower than expected, diagnose geometry using fixed masks/quality before training; do not loosen gates using score.
+
+2026-12-26 12:31 Exp53 pixel caches independently verified: 1282 fit (329340/329433 valid frames, 99.9718%), 495 dev (119174/119551, 99.6847%), no dev filtering, 1277 fit clips/110 speakers at >=98% tracking, 5 rejected equally; fixed cache summary SHA c3b931848eb81928cd669a5487205b3be974fa02cb891cb6b6dbc0781f7e2aaf, eligible SHA d534f61e3289adf3e0cde289d15bf77c6c3e7d158768b041f9a206b4a6cf835d. Training manifest 0cb84270f621bfd029d342ab971db2106aa8ad8e50ea1c0f16fa6961a0c23bdc, 1277 updates+32 strict static zero-residual checks per arm. Both same 278752 trainable auxiliary parameters, frozen Exp39 vision/native CTC, AdamW3e-4 and 0.02 residual L2, no audio/Qwen training. A resized mouth delta vs B masked lower-face delta, matched valid-frame gating; zero-init residual ensures unchanged baseline. A smoke projection and CNN update passed; serial local.liplark.lower-face-pixel-ctc launched. Evaluate paired 495/19730 and 58 real still, exact zero-baseline reproduction, B temporal shuffle vs aligned. No final CER yet.
+
+- 2026-12-26 13:01 Exp53 verified: native CTC zero58.7734, mouth residual58.8951, masked lower-face residual58.9255, shuffled58.9255, static0/58; no promotion. Historical Qwen53.5986 unchanged.
+
+- 2026-12-26 13:03 Exp54 plan: frozen CNVSRC layer4/8/12 matched CTC probes, identical randomly initialized normalized linear heads, 1282 fit +32 static x2 epochs, 2628 head updates, shared backbone forward, dev495+58; see docs/exp54-layer-probe-plan.md.
+
+- 2026-12-26 13:31 Exp54 verified matched linear probes L4 95.5499%, L8 90.1571%, L12 64.2930%, native58.7734%, static0/58; no middle-layer candidate. End-to-end53.5986% unchanged.
+
+- 2026-12-26 13:33 Exp55 teacher confidence audit 512 fit clips, 11356 nonEOS labels, top1 reference85.64%, 12.44% p_ref lower bound<.2; matched uniform vs token-confidence KD warm bridge training launched. See docs/exp55-teacher-confidence-plan.md.
+
+- 2026-12-26 14:01 Exp55 final pilot historical51.8225%, uniform50.8716%, confidence51.9017%; no gate, final495 best53.5986%.
+
+- 2026-12-26 14:03 Exp56 query-resampler local/global started: matched 131072 added params, same 1088 uniform KD training as Exp55A, exact warm zero-correction anchor and actual gradients. docs/exp56-query-resampler-plan.md.
+
+- 2026-12-26 14:33 Exp56 final pilot 51.8225 historical, 50.8716 A, 51.6640 L, 51.9017 G, disabled51.5848/51.5055. No candidate.
+
+- 2026-12-26 14:34 Exp57 strong checkpoint fit-seen vs same-speaker unseen vs official dev 55 triplets, no training, feature extraction started. docs/exp57-domain-diagnostic-plan.md.
+
+- 2026-12-26 15:01 Exp57 verified: A/B/C CTC56.81/58.23/59.91%, Qwen42.47/50.11/53.04%; paired B-A Qwen7.64pp CI[-.25,15.35], diagnostic no promotion.
+
+- 2026-12-26 15:03 Exp58 existing 8192 vs 2048 frozen bridge weights, same raw-crop and prefix fusion; no training, fixed49 pilot, docs/exp58-scale-bridge-replay-plan.md.
+
+- 2026-12-26 17:30 Exp58 full verified: 53.5986→50.7349% (2.8637pp CI[1.7375,3.8772]); 240 improved/154 worse/101 tie, 9/11 speakers. 2 real noEOS vs0; static0/64 both. No promotion; priority diverse fit-only multi-epoch bridge training. See docs/exp58-scale-bridge-replay-plan.md.
+
+- 2026-12-26 17:34 Exp59: fit-only cached manifest independently audited 6144 real +24 still /144 speakers; 9d2f4ece090dd00bdf7c5ed251b23e9860c0262fe84910bea79f2d1d12b924e8. A 3072×4 vs B 6144×2, both 12672 updates incl 384 static, expanded warm common. A smoke passed on MPS, serial A train started, Swap0. See docs/exp59-bridge-multiepoch-plan.md.
+
+- 2026-12-26 23:01 Exp59 full verified: Exp39 53.5986%, expanded 50.7349%, A52.0628%, B50.1977%. B vs A 1.8652pp CI[0.5597,2.9736], vs expanded .5373pp CI[-.4713,1.5829]; 4 real noEOS vs historical0, no promotion. See docs/exp59-bridge-multiepoch-plan.md; next deep specialist visual training with substantial data budget, no further micro bridge sweeps.
+
+- 2026-12-26 23:22 Exp60 independently verified train inventory 20480/145/59.09h, manifest e8924d734951aff80b7cd55cc13e57d9792ab630a34ec21fee79cb3ff0855b6e. Astra6.2 audit and research roadmap docs/astra-research-review-20261226.md. Exp59B errors S8207 D1350 I347 (only535 same guessed syllable,7543 different); prioritize native visual representation. Next bounded smoke and matched deep vision train; no full train yet.
+
+- 2026-12-26 23:34 Exp60 smoke verified (A/B100 steps, resume50, actual updates, peak2.90/3.89GiB, Swap0); full A train started, 41472 updates per arm, serial. docs/exp60-deep-visual-scale-plan.md.
+
+2026-12-27 Exp60 B passed specialist visual gate: 55.7223% native visual CTC vs 58.7734% same recrop baseline, all 11 dev speakers improved; 4 blocks > 1 block. Next: matched adapter transfer and fixed647 Qwen result. Final Qwen stable baseline remains 53.5986%, best unqualified dev 50.1977%.
+
+2026-12-27 15:30 Exp61 full verified: new vision + matched adapter 47.9017% vs matched old50.1977% (2.296pp CI[.823,3.729]), stable53.5986% (5.697pp CI[4.456,7.069]); three real noEOS, static0/64, no promotion. See exp61 plan/results.
+
+2026-12-27 15:32 Exp62 plan registered: repetition-aware true EOS diagnostic on separate internal dev300+32; Exp63 matched genuine CIF-query bridge next. Exp62 preflight verified split and ZIP metadata before feature extraction. See docs/exp62-repetition-grounding-plan.md.
+
+2026-12-27 17:01 Exp62 verified: 300 internal real CER51.5704→51.3760, repeated excess91→24, unfinished2→2, static0/32; EOS gate false, no official transfer. Exp63 genuine CIF-query next.
+
+2026-12-27 17:04 Exp63 CIF-query registered; common fit-only count prior and A/B equal 6336-step training, serial. docs/exp63-cif-query-bridge-plan.md.
+
+2026-12-27 17:19 Astra6.2 audit (6.3 unsupported): official crop for Exp60/61 fit vs full-face-derived mouth for dev is an unresolved domain issue; Exp64 paired cross-domain diagnosis then matched same-clip last4 training, FLARE masked-unit next. See docs/astra-research-review-20261227.md and docs/exp64-paired-crop-domain-plan.md. All new compute on user-authorized RTX2080Ti workstation; existing Exp63 A/B Mac matched training finishes there, evaluation/new jobs CUDA.
+
+2026-12-27 17:51: Exp63 Mac resource guard stopped A4160/6336, swap929.62MiB; partial preserved; restart A/B both FP32 CUDA on workstation same initialization, exact fit/teacher bytes independently verified. All later compute CUDA; raw train volumes download started.
+
+- 2026-12-27 19:30 Exp63 verified: same-device internal incumbent/A/B 51.5704/53.6569/53.7018%; B vs A −0.0449pp CI[−.7294,.6808], vs incumbent −2.1313pp; no gate. Gradient accumulation bench all six passed FP32 K1/2/4 11.29/11.20/11.33 samples/s, Qwen-only FP16 9.47/9.62/9.77; actual quality comparison FP32 K1/2/4 on workstation started, 6336 examples each. Raw train six volumes verified (48GiB).
+
+### 2026-12-27 22:17 存储分离
+
+已按 Max 指定的布局迁移 MBP 与工作站本地实验；`data/` 完整忽略，原始文件保持官方命名，训练权重与日志分离，旧实验的 SHA 和清单保留。最新路径及兼容入口见 [训练目录](../training/README.md)。工作站 NAS 共享迁移期间，使用本地 SSD 已校验副本与独立项目产物，未中止用户已有 NAS 复制；Q/T/Exp64 已恢复断点。外部模型 NAS 共享在原有复制结束且挂载稳定后再完成。

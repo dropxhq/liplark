@@ -96,13 +96,13 @@ class Service:
     def _run(self, session):
         seq = 0
 
-        def emit(kind, text):
+        def emit(kind, text, **extra):
             nonlocal seq
             with self.lock:
                 if self.cancel.is_set() or self.active != session:
                     return
                 seq += 1
-                self.output(session, seq, kind, text)
+                self.output(session, seq, kind, text, **extra)
 
         try:
             self.run(0, self.model, self.stop, self.cancel, emit, {"partial": None})
@@ -130,8 +130,8 @@ def main():
     args = parser.parse_args()
     channel = sys.stdout
 
-    def output(session, seq, kind, text):
-        print(json.dumps(dict(session=session, seq=seq, kind=kind, text=text), ensure_ascii=False),
+    def output(session, seq, kind, text, **extra):
+        print(json.dumps(dict(session=session, seq=seq, kind=kind, text=text, **extra), ensure_ascii=False),
               file=channel, flush=True)
 
     with redirect_stdout(sys.stderr):
@@ -147,10 +147,10 @@ def main():
             metrics = {"partial": None}
             seq = 0
 
-            def report(kind, text):
+            def report(kind, text, **extra):
                 nonlocal seq
                 seq += 1
-                output("replay", seq, kind, text)
+                output("replay", seq, kind, text, **extra)
 
             capture(args.video, model, threading.Event(), threading.Event(), report, metrics)
             print(json.dumps(metrics), file=channel)

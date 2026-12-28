@@ -1,0 +1,57 @@
+# Astra roadmap execution (Max approved 2026-12-26 09:05)
+
+## Exp51 — crossed visual input versus CTC posterior (no training)
+Wait for Exp50B termination and independent verification. Use B's verified visual last block + original Exp37B last-two block base and B's matching character CTC head; exact CNVSRC character vocabulary and same video-frame time grid. Keep Exp39 original features frozen; four arms: A old visual/old CTC; B old visual/new CTC; C new visual/old CTC; D new visual/new CTC. Original Qwen bridge, projector, LM, beta .3/beam4/top16/96 tokens frozen. Pilot manifest fixed BEFORE B validation results: first three real per speaker 33, first 8 shuffled, first 8 *genuine* fully tracked still from raw video; SHA b42b8f1a04641457bc5a8e5da3a49f49096c2de50f7c6608b43796753f025bc0. Avoid 3 synthetic static features without pixels. Feature generation first, then decoder; never both models loaded concurrently. Scripts cross_vision_features.py, cross_vision_qwen.py, verify_cross_vision.py compiled. Replay A exactly; check features/checkpoints/manifest/reference; independently rerun edit counts and report speaker-cluster CI, EOS/static/latency. Pilot improvement≥2pp and no real EOS/static regression qualifies for full647 paired extension; else diagnostic only. No official test.
+ 
+## Exp52 — scale matching raw recrop training
+Official fixed HF revision db969... contains train.z01–z08, no closing central-directory train.zip exposed in repository metadata. Use previously verified strict HTTP206 local-header/CRC selection, distribute windows across all 8 volumes. Initial bounded plan 512 x 8MiB windows (4GiB network cap; never full archive), seed independent of Exp40, 64 offset strata/volume, max 16 clips/speaker and target 1–2K across ≥80 fit speakers. Reuse prior verified 117 fit clips when IDs not duplicated; report actual coverage. Only fit145 membership with official processed crop and text hash; no dev/locked/val/test samples downloaded for training; no PII extraction or identity modeling. Resumable atomic manifest, verify CRC/shape/time/length/source/member/train metadata, no bulk audio/PPT; derive small 88x88 raw-recrops and paired original crop tensors. Preserve raw sources and masks under disk>20GiB guard; no deleting user files. If coverage below target, present a bounded next tranche rather than misstate scale. A/B same initial visual model, same fit samples and steps, same trainable layers/head/loss (char CTC first), A old crops, B corrected crops; evaluation both on same runtime recrops, independent dev; any bridge tuning separated and controlled. Firm gate 2pp plus EOS/static before promotion on final Qwen; compare identical fixed495 and reserve test for final.
+ 
+## Exp53 — paired full lower face pixels (not keypoint motion)
+Only after sufficient Exp52 paired coverage. Preserve mouth branch; use second 96x96 (or preflight 112x112) lower-face grayscale aligned to eyes, mask mouth center so complementary jaw/cheek movement can be isolated. Shared grid/mask, same paired clips/seed/budget, A parameter-matched mouth-only branch, B genuine complementary lower-face stream. Small temporal residual fusion zero initialized; start from unchanged mouth path, train visual features/CTC and adapt bridge only if component evidence supports it; final Qwen mandatory. True/zero/shuffle second-stream ablation to separate synchronized motion from appearance or capacity. Evaluate speaker macro, paired CER, S/D/I, EOS, static, shuffled, latency. No personal camera capture; P2 user recording remains deferred.
+
+## 结论51：新CTC评分局部改善，直接替换视觉特征未改善Qwen
+
+固定Exp39重裁输入与Qwen3-ASR原生最终输出、Adapter、β=.3/beam4/top16/max96；候选Exp50B使用配套字符CTC头。33真实/1262字/11位说话人，8乱序及8真实无缺帧静态；预注册后才取候选权重；A逐条重现历史。无新增训练。
+
+| 方案 | 模型结构/Loss | 训练数据集/预算 | 评估指标 |
+| --- | --- | --- | --- |
+| A（基线） | Exp39视觉及CTC评分 | 无新训练；固定33 | 51.8225%（654/1262） |
+| B | 原视觉入Qwen + 新视觉配套CTC评分 | 同A | 50.0792%（632/1262） |
+| C | 新视觉入Qwen + 原CTC评分 | 同A | 53.0903%（670/1262） |
+| D | 新视觉入Qwen + 新视觉配套CTC评分 | 同A | 51.9017%（655/1262） |
+
+B局部改善1.7433pp（14好7坏12平），11人聚类bootstrap改善区间[-0.77,3.89]pp，未达到2pp；C反而变差1.27pp，D基本持平。旧/新视觉贪心CTC 57.4485/57.2900%，均真实EOS33/33及静态0/8；乱序CER112.23/113.46/113.46/114.37%，全部8/8未EOS。此交叉诊断提示现有桥与新视觉表征适配可能不足，不能推断因果普适或只换桥即达标；没有方案晋级，495历史53.5986%保持，转Exp52的规模化匹配重裁域视觉学习。
+
+09:31 Exp52 raw extraction launched with 512×8MiB hard network ceiling; old 117 excluded from the new fetch pool, merged after independent verification. verify_raw_face_scale.py independently checks both pools and writes combined-fit-manifest.json. scale_fit_recrop.py prepared/compiled, but will only be started after completed extraction and verification. It produces matched compressed raw/official 88x88 frames, explicit missing mask, causal frame times and duration delta, without rejecting failed tracking or using reference text for alignment.
+
+2026-12-26 10:31 Exp52 source pool verified: 512/512 8MiB network windows (4GiB cap), 1,165 new clips / 106 fit speakers; combined with prior 117 = 1,282 distinct clips / 110 fit speakers, 978,395,238 bytes retained. Independently verified all file SHA/CRC, ffprobe and official training metadata/text/processed IDs, no dev/locked/val overlap. Combined manifest SHA 1ffab30888dce2277bda3a77e2e4f63f32579adebd816a8fa2c29eaf7ce04f73. Raw range worker exited 0 and archived. CPU guarded scale_fit_recrop started; verify_scale_fit_recrop.py checks complete paired cache, masks, causal grid, duration delta, and shared eligibility (>=98% tracking, absolute duration delta <=150ms), before any model inference or training. Both arms will use identical eligible sample IDs. No new CER yet.
+
+2026-12-26 11:03 Exp52 paired recrop verification finished: 1,282 clips/110 fit speakers, 329432/329433 tracked frames, 1,281 fully tracked clips; all 1,282 eligible at the preregistered >=98% and <=150ms thresholds. Raw-minus-official duration range -86.7 to -53.3ms. Matched training manifest 1a15854718ac57cb6d8776db79509f9bb8ffcea4a6ec392ae50bb0c94aed0a3f; same 1282 real+32 first-frame still, 1314 steps per arm, same seed and min(raw,official) frame grid for training only, no CTC-infeasible exclusions. Start from exact Exp39 enhanced CNVSRC and native CTC; last block and CTC head trainable (5e-6/2e-5, AdamW, clip1, explicit CPU CTC), frozen remaining encoder & Qwen, no alignment or audio. Both use the same 495 raw-recrops (19730 chars) and 58 verified real-pixel still controls; 6 still controls without suitable tracked first frames omitted from both component evaluations, not counted as negatives; preserve the full historical 64 for eventual end-to-end comparison with placeholders explicitly labeled. Serial guarded runner local.liplark.scale-recrop-ctc launched, A real/still gradient smoke passed. CTC paired verification with speaker bootstrap CIs; no promotion solely on intermediate CER. If B >=2pp vs A and static0, proceed to fixed end-to-end Qwen A/B pilot, full495 only if justified with no static/EOS regression; original audio/LM unchanged.
+
+## 结论52：重裁域扩大训练仅有小幅视觉收益，不晋级
+
+固定Exp39增强视觉编码器和原生字符CTC头作为共同起点；1282条/110位fit说话人，同源全脸与官方口型配对，329432/329433跟踪帧通过，训练1282真实+32静态，1314步/组、最后1层14.2M及CTC头、LR5e-6/2e-5，原音频/Qwen未动。两组相同495重裁开发片段19730字、58真实有效静态（6条不具备可靠首帧同排除）。这是中间视觉CTC，不是最终Qwen CER。
+
+| 方案 | 模型结构/Loss | 训练数据集/预算 | 评估指标 |
+| --- | --- | --- | --- |
+| Exp39历史视觉基线 | 增强CNVSRC+原生字符CTC | 既有权重，不新增训练 | 58.7734% CTC（11596/19730） |
+| A 原官方裁剪 | 相同视觉最后一层+CTC微调 | 1282+32，1314步，同时间网格 | 58.5960%（11561/19730），宏58.7388%，静态0/58 |
+| B 全脸校正后重裁 | 同A，只改变训练视频裁剪 | 同A | 58.3933%（11521/19730），宏58.5268%，静态0/58 |
+
+B相对A少40编辑、改善0.2027pp（说话人聚类bootstrap 95%区间0.0670–0.3450pp），97条改善、61条退化、337条持平，两组整句正确均0。相对历史CTC改善0.3801pp，远小于预定2pp门槛，不晋级或宣称最终CER下降。现有53.5986%最终Qwen基线保持。扩大重裁域已覆盖110位说话人，下一轮测试真正全脸下半脸像素时序，而非再次调整裁剪或小损失。
+
+2026-12-26 11:32 Exp53 bounded complementary lower-face pixel cache launched (local.liplark.lower-face-pixels). 1282 fit + 495 unique historical dev clips; never train on dev/locked/test. Fixed 6 eye/nose affine (no lip/chin stabilization) on canonical 150px square x55/y81, output 96x96. Constant mask x20:76 y32:72, all lip landmarks must lie inside with 2px margin; failed observations stored as zero with explicit validity, no model-dependent selection. Match existing raw25Hz source time and mouth cache; verify_lower_face_pixels independently validates SHA, CRC, mask, grids, provenance, coverage. Training eligibility only >=98% second-stream tracking; evaluation keeps all fixed495, including missing validation tracking (zero residual when unavailable). Use same fit IDs and 32 still controls when possible. Main Exp39 mouth encoder/native CTC/bridge frozen initially. Capacity-matched auxiliary pixel temporal branch: A downsample/resize same mouth to96 and compute adjacent-frame differences; B same spatial/temporal CNN on masked lower-face pixels; common valid-mask and same seed, steps, losses. Both project to 768-dimensional zero-initialized residual added to unchanged mouth sequence (initially exact baseline); signed frame differences rather than appearance to reduce static identity, zero out invalid pair deltas, no residual for static or invalid. Evaluate aligned B vs zero/shuffled B to determine synchronous visual contribution; keep original mouth features for static/shuffle control and Qwen output. Train char CTC through frozen native head, actual branch gradients and update checks, no audio/LM updates. Independent dev495 CTC and 58 genuine still controls, paired speaker bootstrap and eventual Qwen pilot/full with original bridge/head only if useful. If second-stream coverage much lower than expected, diagnose geometry using fixed masks/quality before training; do not loosen gates using score.
+
+2026-12-26 12:31 Exp53 pixel caches independently verified: 1282 fit (329340/329433 valid frames, 99.9718%), 495 dev (119174/119551, 99.6847%), no dev filtering, 1277 fit clips/110 speakers at >=98% tracking, 5 rejected equally; fixed cache summary SHA c3b931848eb81928cd669a5487205b3be974fa02cb891cb6b6dbc0781f7e2aaf, eligible SHA d534f61e3289adf3e0cde289d15bf77c6c3e7d158768b041f9a206b4a6cf835d. Training manifest 0cb84270f621bfd029d342ab971db2106aa8ad8e50ea1c0f16fa6961a0c23bdc, 1277 updates+32 strict static zero-residual checks per arm. Both same 278752 trainable auxiliary parameters, frozen Exp39 vision/native CTC, AdamW3e-4 and 0.02 residual L2, no audio/Qwen training. A resized mouth delta vs B masked lower-face delta, matched valid-frame gating; zero-init residual ensures unchanged baseline. A smoke projection and CNN update passed; serial local.liplark.lower-face-pixel-ctc launched. Evaluate paired 495/19730 and 58 real still, exact zero-baseline reproduction, B temporal shuffle vs aligned. No final CER yet.
+## 结论53：冻结主视觉时，轻量下半脸像素残差支路无收益
+
+使用同源重裁嘴部和遮嘴的下半脸真实像素帧差，双路共享有效帧掩码，冻结Exp39视觉编码器和原生CTC头。1277条/110位fit说话人、32条静态零残差检查；每组1277步、278752参数，CTC+0.02残差L2，AdamW 3e-4。495条/19730字及58条真实静态开发验证；两组禁用辅助支路时逐条精确复现原CTC结果。
+
+| 方案 | 模型结构/Loss | 训练数据集/预算 | 评估指标 |
+| --- | --- | --- | --- |
+| 基线 | 冻结Exp39视觉+原生CTC，残差为零 | 无新增 | CER 58.7734%（11596/19730），静态0/58 |
+| A | 仅嘴部帧差CNN+零初始化时序残差 | 1277条，1277步 | 58.8951%（11620/19730），静态0/58 |
+| B | 等参数遮嘴下半脸帧差CNN+残差 | 同A | 58.9255%（11626/19730），静态0/58 |
+| B乱序控制 | B辅助帧差打乱，主嘴部不变 | 不重新训练 | 58.9255%（11626/19730），静态0/58 |
+
+B对A改善-0.0304pp（说话人bootstrap 95% CI -0.0900~0.0303），对零残差改善-0.1521pp（-0.4137~0.0554），对乱序改善0pp（-0.0211~0.0256），不满足晋级门槛。说明此次冻结主干、小残差支路未学到可验证的同步额外信息，不能推论全脸信息本身无价值。无需接Qwen扩大评测；最终Qwen实测最佳仍53.5986%，独立官方test42审计54.0250%。下一步应转向更根本的视觉表示/桥接诊断，而非继续增加小支路或细调损失。
