@@ -1,0 +1,15 @@
+# Exp56 — learned frame-memory query resampling, local vs global
+
+Exp55 uniform KD on warm historical bridge had only +0.95pp pilot gain, confidence reweighting negative. Exp46 variable CIF only redistributes positive monotonic mass, Exp23 adds a gated local post-bridge branch. This experiment changes the actual *pre-convolution* visual slot resampler: CNVSRC T×768 → original normalized 512 feature projection y → audio-duration-based fixed slot count (no new count supervision) → anchor via old linear interpolation; per-slot anchor queries 4×32 keys from all original uncompressed T×512 frames, split frame values into 4×128; content-dependent attention correction (learned attention − position-only attention) applied to anchor, then existing bridge temporal conv/attention/FFN→896 and frozen Qwen Projector/LM. Relative Gaussian position prior sigma max(8,0.15T); learned query zero init, key random seed560126, exact zero correction at init. L masks positions beyond ±16 raw frames; G reads full memory; both identical 131072 new trainable params plus 3.286M original bridge. No audio/reference at inference, no learned unrestricted output length. A matched previous Exp55 uniform KD (reuse checkpoint/verified predictions, same exact warm initial main bridge and data/order/LR/loss). L/G each 1088 steps, exact same fit512/144 speakers+16 static, seed550126, LR2e-5, CE+.3 uniform KD(T2), EOS2, static .5 CE. Qwen/visual/CTC/audio frozen. Smoke tests exact initialization and actual query step1/key step2 gradient updates. Evaluate fixed pilot33/1262 real,8 shuffled,5 genuine still+3 placeholder, same raw recrop, beta.3/beam4/top16/max96, paired against historical and A. For L/G also disable learned resampling correction on trained bridge, measure paired changes and mass beyond ±16/relative delta rather than claim attention distribution alone proves benefit. Candidate must improve >=2pp vs both historical and A with static/EOS non-regression, then full495/88/64; global-access claim needs G>L and learned-enabled improvement. No final promotion on pilot. One guarded job only; no new download or recording.
+## 结论56：视频token压缩的局部/全帧query读取没有收益
+
+Exp39同warm bridge，冻结原视觉、CTC、Qwen音频塔、原projector及LM；新增131072参数4头query/key重采样（压缩之前访问未压缩的512维帧序列，位置先验池差作为插值修正）。局部L硬限制±16帧，全局G不限制。两组等参数、512fit/144人+16静态/1088步，uniform CE+.3KD，LR2e-5；A复用Exp55均匀KD相同数据/初始化/步数的训练控制。33真实/1262字、8乱序、5真实静态+3占位，逐条重现Exp39历史输出。最终Qwen原输出头。
+
+| 方案 | 模型结构/Loss | 训练数据集/预算 | 评估指标 |
+| --- | --- | --- | --- |
+| Exp39 | 原均匀插值时序桥 | 无新增 | 51.8225%（654/1262） |
+| A | 原时序桥续训 | 512+16、1088步 | 50.8716%（642/1262） |
+| L | 局部query，即时序压缩前读取±16帧 | 同A+131072参数 | 51.6640%（652/1262）；关闭修正51.5848% |
+| G | 等参数全帧query | 同L | 51.9017%（655/1262）；关闭修正51.5055% |
+
+G相对A差1.0301pp（改善CI -2.1045~-0.2152），相对L差.2377pp（CI -1.1476~.7853）。L和G开启学习修正均未优于关闭；G的远距注意力质量中位61.19%，位置先验61.17%，实际修正范数比例仅.69%，L为1.17%。表明此方案很少改变原特征，不能将注意力权重本身当成有效长时依赖证据。真实EOS33/33、静态0/8均通过，乱序112.84%各8/8未EOS；没有候选晋级。最终495最佳53.5986%不变。停止继续微调重采样或KD，下一轮先用强基线对比历史训练见过片段、同说话人未见片段、独立开发说话人，分别量化原生视觉与最终Qwen瓶颈。
