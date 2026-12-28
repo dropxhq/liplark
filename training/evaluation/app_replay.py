@@ -9,7 +9,7 @@ import threading
 from zipfile import ZipFile
 
 from runtime.service import capture
-from training.evaluation.cer import corpus_metrics
+from training.evaluation.cer import corpus_metrics, edit_distance, normalize
 
 
 def samples(data):
@@ -45,7 +45,7 @@ def main():
     parser.add_argument("data", type=Path)
     args = parser.parse_args()
     model = Recognizer()
-    baseline, experiment = [], []
+    baseline, experiment, oracle = [], [], []
     with ZipFile(args.data / "raw-face-20261225/val.zip") as archive, tempfile.TemporaryDirectory() as tmp:
         clip = Path(tmp) / "video.mp4"
         for index, member, ref, prediction in samples(args.data):
@@ -58,17 +58,21 @@ def main():
             metrics = {"partial": None}
             results = []
 
-            def collect(kind, text):
+            def collect(kind, text, alternatives=()):
                 if kind == "final":
-                    results.append(text)
+                    results.extend([text, *alternatives])
 
             capture(str(clip), model, threading.Event(), threading.Event(), collect, metrics)
-            baseline.append((ref, "".join(results)))
+            metrics["candidates"] = len(results)
+            baseline.append((ref, results[0] if results else ""))
+            best = min(results, key=lambda s: edit_distance(normalize(ref), normalize(s)), default="")
+            oracle.append((ref, best))
             experiment.append((ref, prediction))
             print(json.dumps(dict(index=index, **metrics)), flush=True)
     if not baseline:
         raise ValueError("no matching real clips")
-    print(json.dumps(dict(cnvsrc=corpus_metrics(baseline), exp39_cached=corpus_metrics(experiment))))
+    print(json.dumps(dict(cnvsrc=corpus_metrics(baseline),
+                          oracle_top3=corpus_metrics(oracle), exp39_cached=corpus_metrics(experiment))))
 
 
 if __name__ == "__main__":

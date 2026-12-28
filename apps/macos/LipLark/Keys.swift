@@ -1,6 +1,6 @@
 import Carbon
 
-enum Key: UInt32 { case trigger = 1, escape, enter }
+enum Key: UInt32 { case trigger = 1, escape, enter, first, second, third }
 
 final class Keys {
     var action: ((Key, Bool) -> Void)?
@@ -35,8 +35,23 @@ final class Keys {
         return true
     }
 
+    func bindChoices(_ count: Int) -> Bool {
+        let choices: [(Key, Int)] = [(.first, kVK_ANSI_1), (.second, kVK_ANSI_2), (.third, kVK_ANSI_3)]
+        for (key, code) in choices.prefix(count) {
+            if !bind(key, code, modifiers: optionKey) {
+                unbind(choices.map { $0.0 })
+                return false
+            }
+        }
+        return true
+    }
+
     func clearSession() {
-        for key in [Key.escape, .enter] {
+        unbind([.escape, .enter, .first, .second, .third])
+    }
+
+    private func unbind(_ keys: [Key]) {
+        for key in keys {
             if let ref = registered.removeValue(forKey: key) { UnregisterEventHotKey(ref) }
         }
     }

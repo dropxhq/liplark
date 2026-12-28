@@ -25,3 +25,8 @@ jobs:
         run: |
           ./scripts/build-macos.sh
           codesign --verify --strict artifacts/LipLark.app
+      - name: Native input method tests and signed build
+        run: |
+          ./scripts/test-ime.sh
+          ./scripts/build-macos.sh ime
+          xcrun swiftc scripts/register-ime.swift -o artifacts/register-ime

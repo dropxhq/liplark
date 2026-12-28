@@ -2,7 +2,7 @@
 
 > An open-source visual speech input method for macOS, with optional Rime integration.
 
-LipLark（默鸣，原 Silence Speeker）目标是面向 macOS 的本地静默输入法。现有菜单栏 App 和本地识别进程均为研究原型，Rime 插件仍在设计中。用户启动摄像头后，系统持续定位面部与嘴部，读取连续的嘴唇运动，由视觉语音识别（Visual Speech Recognition，VSR）模型生成字幕。首版拟验证单人、正面或近正面、纯视频输入，优先评估普通话。
+LipLark（默鸣，原 Silence Speeker）目标是面向 macOS 的本地静默输入法。现有系统输入源、菜单栏 App 和本地识别进程均为研究原型，Rime 插件仍在设计中。用户启动摄像头后，系统持续定位面部与嘴部，读取连续的嘴唇运动，由视觉语音识别（Visual Speech Recognition，VSR）模型生成字幕。首版拟验证单人、正面或近正面、纯视频输入，优先评估普通话。
 
 ## 仓库结构
 
@@ -13,7 +13,7 @@ training/datasets/   数据集读取与训练数据预处理
 training/experiments/ 可复现实验脚本及预检
 training/evaluation/ 离线评测与指标（CER）
 plugins/rime/        可选 librime-visual 插件（设计阶段）
-apps/macos/          Swift 菜单栏客户端和辅助功能输入桥接
+apps/macos/          Swift 系统输入源和菜单栏客户端
 scripts/             权重准备、工具脚本
 examples/            可运行示例及使用入口
 tests/               自动化测试
@@ -24,6 +24,20 @@ docs/                研究、消融实验、架构和使用文档
 原 `lipread.py`、`av_asr.py`、`setup-model.sh`、`唇语输入.command` 保留兼容入口；预检统一使用 `python -m training.experiments.cnvsrc_av_preflight`，既有外部训练目录与检查点不迁移。
 数据和权重保留在 Git 之外；当前上游模型与语料具有研究/非商业使用限制，不应视为已具备商业发布许可。
 
+## macOS 系统输入法「默鸣唇语」
+
+macOS 14+ 需要 Xcode 命令行工具和 just（可用 `brew install just` 安装）。在仓库根目录运行 `just` 查看全部命令。
+
+```sh
+just setup     # 首次准备 Python 依赖和模型，试用模拟候选可跳过
+just install   # 编译、签名、安装并启用原生输入法
+just status    # 检查签名及系统输入源状态
+```
+
+`just setup` 需要 Python 3.11、uv、Git 和 curl。日常修改代码后，先切换至其他输入法，运行 `just dev` 更新，再重新选择默鸣。只编译用 `just build`，运行全部测试用 `just test`。
+
+在输入法菜单选择「默鸣唇语」，按 **⌥⇧ 回车** 试用模拟候选。按 **⌥ 回车** 开始本地识别，看到采集提示后做口型，再按 **⌥ 回车** 结束。数字 1–3 选句，空格或回车确认，Esc 取消。无需启动菜单栏 App 或授予辅助功能权限。详见[安装与验证](docs/macos-ime.md)。
+
 ## 在光标处输入（macOS 菜单栏 App）
 
 在 Apple Silicon Mac（macOS 14+）安装 Xcode 命令行工具。先试模拟候选，只需要 Swift。
@@ -33,7 +47,7 @@ docs/                研究、消融实验、架构和使用文档
 open artifacts/LipLark.app
 ```
 
-从菜单栏的 LipLark 菜单选择「授权辅助功能…」，在系统设置中启用 LipLark。在「文本编辑」普通文本框中按住 **⌥ 空格**，松开查看候选，点击文字可修改。**回车确认一次，Esc 取消**。切换前台应用、输入框、选区或目标文本内容会取消。模拟模式使用固定文字。
+从菜单栏的 LipLark 菜单选择「打开辅助功能设置…」，在系统设置中启用 LipLark。若列表里找不到它，点默鸣菜单的「在访达中显示默鸣」，将选中的 LipLark.app 拖入辅助功能列表，或通过列表下方的「+」添加。再次打开默鸣菜单可检查授权状态。在「文本编辑」普通文本框中按住 **⌥ 空格**，松开查看最多三条候选。点击候选行或按 **⌥1 / ⌥2 / ⌥3** 切换，点击上方文字修改。每条修改仅在本次预览中保留。**回车确认一次，Esc 取消**。切换前台应用、输入框、选区或目标文本内容会取消。模拟模式使用固定文字。
 
 启用本地识别前安装 Python 3.11、uv、Git、curl，在仓库根目录执行以下命令。App 引用本地环境与模型目录，默认路径分别为 `.venv/bin/python`、`.models`。构建时可指定 `LIPLARK_PYTHON` 和 `LIPLARK_MODELS` 的绝对路径。
 

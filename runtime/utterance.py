@@ -50,6 +50,12 @@ class Segment:
 
 def recognize_segment(source, observe, model, stop, cancel, emit, metrics, clock=monotonic):
     """Source yields timestamped frames. Release it before waiting on the decoder."""
+    def decode(frames):
+        if hasattr(model, "candidates"):
+            return model.candidates(frames)
+        text = model(frames).strip()
+        return [text] if text else []
+
     segment = Segment()
     pending = None
     submitted = None
@@ -81,9 +87,9 @@ def recognize_segment(source, observe, model, stop, cancel, emit, metrics, clock
                     warned = True
                 if pending and pending.done():
                     if submitted == segment.generation and not cancel.is_set():
-                        text = pending.result().strip()
-                        if text:
-                            emit("partial", text)
+                        choices = pending.result()
+                        if choices:
+                            emit("partial", choices[0])
                             if metrics["partial"] is None:
                                 metrics["partial"] = clock() - started
                     pending = None
@@ -92,7 +98,7 @@ def recognize_segment(source, observe, model, stop, cancel, emit, metrics, clock
                     return
                 if len(segment.frames) >= last_preview + FPS and segment.moving() and pending is None:
                     submitted = segment.generation
-                    pending = pool.submit(model, segment.frames.copy())
+                    pending = pool.submit(decode, segment.frames.copy())
                     last_preview = len(segment.frames)
         finally:
             source.close()
@@ -103,16 +109,18 @@ def recognize_segment(source, observe, model, stop, cancel, emit, metrics, clock
             emit("empty", "有效口型过短或嘴部运动不足")
             return
         if pending and submitted == segment.generation and last_preview == len(segment.frames):
-            text = pending.result().strip()
+            choices = pending.result()
         else:
             if pending:
                 pending.result()
             if cancel.is_set():
                 return
-            text = pool.submit(model, segment.frames).result().strip()
+            choices = pool.submit(decode, segment.frames).result()
         if not cancel.is_set():
             metrics["final"] = clock() - started
-            if text:
-                emit("final", text)
+            if len(choices) > 1:
+                emit("final", choices[0], alternatives=choices[1:3])
+            elif choices:
+                emit("final", choices[0])
             else:
                 emit("empty", "未识别到文字")

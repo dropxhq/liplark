@@ -35,11 +35,21 @@ class Recognizer:
             token_list=self.tokens, pre_beam_score_key="decoder",
         ).eval()
 
-    @torch.inference_mode()
     def __call__(self, frames):
+        choices = self.candidates(frames)
+        return choices[0] if choices else ""
+
+    @torch.inference_mode()
+    def candidates(self, frames):
         video = torch.from_numpy(np.stack(frames)).float().div_(255).sub_(0.421).div_(0.165)
         encoded, _ = self.net.encoder(video[None, :, None], None)
-        ids = self.search(encoded[0])[0].yseq[1:-1].tolist()
-        pieces = [self.tokens[i] for i in ids if 0 < i < len(self.tokens) - 1]
-        return "".join(pieces).replace("▁", " ").replace("<unk>", "□").strip()
-
+        choices = []
+        for hypothesis in self.search(encoded[0]):
+            ids = hypothesis.yseq[1:-1].tolist()
+            pieces = [self.tokens[i] for i in ids if 0 < i < len(self.tokens) - 1]
+            text = "".join(pieces).replace("▁", " ").replace("<unk>", "□").strip()
+            if text and text not in choices:
+                choices.append(text)
+                if len(choices) == 3:
+                    break
+        return choices
