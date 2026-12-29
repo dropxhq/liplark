@@ -26,17 +26,46 @@ def load_qwen(model_dir: Path):
     pre,suf=embed(prefix),embed(suffix)
     return SimpleNamespace(model=model,tok=tok,proj=proj,pre=pre,suf=suf,embed=embed,stop_ids=stop_ids,eot=eot,device=device)
 
+# RTX 2080 Ti reports target 84 C, max operating 89 C, slowdown 91 C.
+# Start cool; allow normal target operation, but stop well before the maximum.
+CUDA_TEMP_START_MAX = 65.0
+CUDA_TEMP_WARN = 84.0
+CUDA_TEMP_SUSTAINED = 85.0
+CUDA_TEMP_SUSTAINED_SECONDS = 15.0
+CUDA_TEMP_HARD_MAX = 86.0
+CUDA_POLL_SECONDS = 1.0
+
 class CudaGuard:
     """Host RAM, VRAM, temperature, disk; bounded polling avoids a subprocess each token."""
-    def __init__(self,run):self.run=Path(run);self.last=0.;self.metrics={}
+    def __init__(self,run):
+        self.run=Path(run);self.last=0.;self.metrics={}
+        self.hot_since=None;self.warned=False
+        self.pacer=None
+        if os.environ.get("LIPLARK_THERMAL_PACE")=="1":
+            from training.evaluation.thermal_pacing import ThermalPacer
+            self.pacer=ThermalPacer()
     def __call__(self,start=False):
-        if not start and time.monotonic()-self.last<2:return self.metrics
+        if self.pacer and not start:self.pacer.before_step()
+        if not start and time.monotonic()-self.last<CUDA_POLL_SECONDS:return self.metrics
         mem={k:int(v.split()[0]) for l in Path("/proc/meminfo").read_text().splitlines() if ":" in l for k,v in [l.split(":",1)]}
         avail=mem["MemAvailable"]/mem["MemTotal"];swap=(mem["SwapTotal"]-mem["SwapFree"])/1024
         disk=shutil.disk_usage(self.run).free/2**30
         line=subprocess.check_output(["nvidia-smi","--query-gpu=temperature.gpu,memory.used,memory.total","--format=csv,noheader,nounits"],text=True,timeout=5).splitlines()[0]
         temp,used,total=map(float,line.split(","))
         self.metrics=dict(host_available=avail,swap_mib=swap,disk_gib=disk,gpu_temp=temp,gpu_used_mib=used,gpu_total_mib=total)
-        if avail<(.35 if start else .25) or swap>256 or disk<20 or temp>=82 or total-used<768:
+        now=time.monotonic()
+        if temp>=CUDA_TEMP_SUSTAINED:
+            if self.hot_since is None:self.hot_since=now
+        else:self.hot_since=None
+        hot_seconds=0. if self.hot_since is None else now-self.hot_since
+        self.metrics.update(gpu_temp_warn=temp>=CUDA_TEMP_WARN,gpu_hot_seconds=hot_seconds,
+                            gpu_temp_hard_limit=CUDA_TEMP_HARD_MAX)
+        if temp>=CUDA_TEMP_WARN and not self.warned:
+            print(f"CUDA thermal warning: {temp:.2f} C (target 84 C; stop {CUDA_TEMP_HARD_MAX:.0f} C)",flush=True)
+            self.warned=True
+        elif temp<CUDA_TEMP_WARN-1:self.warned=False
+        if (avail<(.35 if start else .25) or swap>256 or disk<20 or total-used<768
+                or (start and temp>=CUDA_TEMP_START_MAX) or temp>=CUDA_TEMP_HARD_MAX
+                or hot_seconds>=CUDA_TEMP_SUSTAINED_SECONDS):
             raise RuntimeError(f"CUDA resource guard stopped: {self.metrics}")
         self.last=time.monotonic();return self.metrics

@@ -26,3 +26,15 @@ uv run --locked python -m training.evaluation.cer /tmp/liplark-example.jsonl --c
 ```
 
 预期 CER 50%，不需要模型权重、视频或GPU。
+
+## CUDA 批处理温控
+
+在单卡 Linux CUDA 训练环境中使用空闲 GPU。将 `DATA` 设为包含 `qwen-asr-vision` 的数据目录，`RUN` 设为与 `visual-bridge-transfer-20261227` 和 `bridge-multiepoch-20261226` 同级的新结果目录。需要已校验的模型、缓存和训练清单。每次启动前确认 GPU 温度低于 65°C。
+
+```sh
+export LIPLARK_THERMAL_PACE=1
+nice -n 15 python -m training.experiments.cuda_true_batch_probe --data "$DATA" --run "$RUN" --phase smoke
+nice -n 15 python -m training.experiments.cuda_true_batch_probe --data "$DATA" --run "$RUN" --phase bench --mode accum --batch 4
+```
+
+先确认 `smoke-result.json` 通过，再运行测速。结果见 `accum-batch4-result.json` 的 `thermal` 字段。详见[温控阈值与计时说明](../docs/cuda-thermal-pacing.md)。

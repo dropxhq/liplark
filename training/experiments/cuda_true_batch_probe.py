@@ -173,7 +173,9 @@ def main():
             assert torch.isfinite(v)
             v.backward();del outs,v
         else:
-            for ex in examples:
+            for i,ex in enumerate(examples):
+                # A micro-batch cooling pause leaves accumulated gradients intact.
+                if i and guard.pacer:guard()
                 l,v=single(b,ex)
                 assert torch.isfinite(v)
                 (v/len(examples)).backward()
@@ -185,7 +187,7 @@ def main():
             total_frames+=sum(x[0].shape[1] for x in examples)
             total_targets+=sum(len(x[1]) for x in examples)
         if (off+a.batch)%16==0:torch.cuda.empty_cache()
-    torch.cuda.synchronize();elapsed=time.monotonic()-start
+    torch.cuda.synchronize();guard();elapsed=time.monotonic()-start
     assert updates==120//a.batch and all(v.grad is None for v in q.model.parameters())
-    write(r/f"{a.mode}-batch{a.batch}-result.json",dict(state="passed",mode=a.mode,batch=a.batch,timed_examples=100,timed_updates=100//a.batch,seconds=elapsed,samples_per_second=100/elapsed,frames_per_second=total_frames/elapsed,targets_per_second=total_targets/elapsed,peak_reserved_gib=torch.cuda.max_memory_reserved()/2**30,peak_allocated_gib=torch.cuda.max_memory_allocated()/2**30))
+    write(r/f"{a.mode}-batch{a.batch}-result.json",dict(state="passed",mode=a.mode,batch=a.batch,timed_examples=100,timed_updates=100//a.batch,seconds=elapsed,samples_per_second=100/elapsed,frames_per_second=total_frames/elapsed,targets_per_second=total_targets/elapsed,peak_reserved_gib=torch.cuda.max_memory_reserved()/2**30,peak_allocated_gib=torch.cuda.max_memory_allocated()/2**30,thermal=guard.pacer.metrics() if guard.pacer else dict(paced=False)))
 if __name__=="__main__":main()
