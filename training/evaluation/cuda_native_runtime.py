@@ -1,7 +1,7 @@
 """CUDA runtime for local workstation experiments; no remote API or audio inference."""
 from pathlib import Path
 from types import SimpleNamespace
-import os, shutil, subprocess, time
+import math, os, shutil, subprocess, time
 import torch
 
 def load_qwen(model_dir: Path):
@@ -35,24 +35,38 @@ CUDA_TEMP_SUSTAINED_SECONDS = 15.0
 CUDA_TEMP_HARD_MAX = 86.0
 CUDA_POLL_SECONDS = 1.0
 
+def cuda_device_uuid():
+    """Identify the physical GPU behind the experiments' logical cuda:0."""
+    from uuid import UUID
+    raw = getattr(torch.cuda.get_device_properties(0), "uuid", None)
+    try:
+        return "GPU-" + str(UUID(str(raw).removeprefix("GPU-")))
+    except ValueError as exc:
+        raise RuntimeError("Cannot resolve CUDA device 0 UUID; refusing unbound GPU monitoring") from exc
+
+
 class CudaGuard:
     """Host RAM, VRAM, temperature, disk; bounded polling avoids a subprocess each token."""
     def __init__(self,run):
-        self.run=Path(run);self.last=0.;self.metrics={}
+        self.run=Path(run);self.last=None;self.metrics={}
+        self.gpu_uuid=cuda_device_uuid()
         self.hot_since=None;self.warned=False
         self.pacer=None
         if os.environ.get("LIPLARK_THERMAL_PACE")=="1":
             from training.evaluation.thermal_pacing import ThermalPacer
-            self.pacer=ThermalPacer()
-    def __call__(self,start=False):
+            self.pacer=ThermalPacer(self.gpu_uuid)
+    def __call__(self,start=False,*,force=False):
         if self.pacer and not start:self.pacer.before_step()
-        if not start and time.monotonic()-self.last<CUDA_POLL_SECONDS:return self.metrics
+        if not start and not force and self.last is not None and time.monotonic()-self.last<CUDA_POLL_SECONDS:return self.metrics
+        self.last=None  # Never reuse a cached success after a failed fresh sample.
         mem={k:int(v.split()[0]) for l in Path("/proc/meminfo").read_text().splitlines() if ":" in l for k,v in [l.split(":",1)]}
         avail=mem["MemAvailable"]/mem["MemTotal"];swap=(mem["SwapTotal"]-mem["SwapFree"])/1024
         disk=shutil.disk_usage(self.run).free/2**30
-        line=subprocess.check_output(["nvidia-smi","--query-gpu=temperature.gpu,memory.used,memory.total","--format=csv,noheader,nounits"],text=True,timeout=5).splitlines()[0]
+        line=subprocess.check_output(["nvidia-smi",f"--id={self.gpu_uuid}","--query-gpu=temperature.gpu,memory.used,memory.total","--format=csv,noheader,nounits"],text=True,timeout=5).strip()
         temp,used,total=map(float,line.split(","))
-        self.metrics=dict(host_available=avail,swap_mib=swap,disk_gib=disk,gpu_temp=temp,gpu_used_mib=used,gpu_total_mib=total)
+        if not all(math.isfinite(v) for v in (temp,used,total)) or not (0<=temp<=150 and 0<=used<=total and total>0):
+            raise RuntimeError(f"Invalid GPU sensor data for {self.gpu_uuid}: {line}")
+        self.metrics=dict(gpu_uuid=self.gpu_uuid,host_available=avail,swap_mib=swap,disk_gib=disk,gpu_temp=temp,gpu_used_mib=used,gpu_total_mib=total)
         now=time.monotonic()
         if temp>=CUDA_TEMP_SUSTAINED:
             if self.hot_since is None:self.hot_since=now
