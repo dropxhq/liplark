@@ -28,10 +28,13 @@ def main():
     a=p.parse_args()
     os.umask(0o077)
     assert os.getpriority(os.PRIO_PROCESS,0)>=15
-    assert not subprocess.check_output(["nvidia-smi","--query-compute-apps=pid","--format=csv,noheader,nounits"],text=True,timeout=5).strip()
     r=a.run
     r.mkdir(exist_ok=True,parents=True)
     guard=CudaGuard(r)
+    # The target CUDA device may map to any physical GPU.
+    pids=subprocess.check_output(["nvidia-smi",f"--id={guard.gpu_uuid}","--query-compute-apps=pid","--format=csv,noheader,nounits"],text=True,timeout=5).split()
+    if any(pid!=str(os.getpid()) for pid in pids):
+        raise RuntimeError(f"CUDA batch probe requires an idle target GPU: {guard.gpu_uuid}")
     guard(True)
     torch.set_num_threads(2)
     torch.set_num_interop_threads(1)
@@ -113,6 +116,7 @@ def main():
         logits1=[];losses1=[]
         torch.cuda.reset_peak_memory_stats()
         for ex in examples:
+            guard()
             l,v=single(b1,ex)
             assert torch.isfinite(v)
             logits1.append(l.detach().cpu())
@@ -129,7 +133,9 @@ def main():
             torch.testing.assert_close(l,zz,atol=8e-4,rtol=8e-4)
             logit_error.append(float((l-zz).abs().max()))
         torch.testing.assert_close(torch.tensor(losses1),torch.tensor(losses2),atol=2e-4,rtol=2e-4)
+        guard()
         (sum(v for _,v in output2)/4).backward()
+        guard()
         del output2
         gd=gn=0.
         for x,y in zip(b1.parameters(),b2.parameters()):
@@ -140,6 +146,7 @@ def main():
         assert relative_grad<.005,relative_grad
         torch.nn.utils.clip_grad_norm_(b1.parameters(),1.)
         torch.nn.utils.clip_grad_norm_(b2.parameters(),1.)
+        guard()
         o1.step();o2.step()
         ud=un=0.
         for (name,x),y in zip(b1.named_parameters(),b2.parameters()):
@@ -148,7 +155,8 @@ def main():
         relative_update=(ud/max(un,1e-20))**.5
         assert relative_update<.03,relative_update
         assert all(v.grad is None for v in q.model.parameters())
-        out=dict(state="passed",ids=[x["row"]["id"] for x in selected],frames=[x["frames"] for x in selected],targets=[len(x[1]) for x in examples],loss_single=losses1,loss_true=losses2,max_logit_abs=logit_error,relative_grad=relative_grad,relative_adamw_update=relative_update,peak_reserved_gib=torch.cuda.max_memory_reserved()/2**30)
+        torch.cuda.synchronize();guard(force=True)
+        out=dict(state="passed",thermal=guard.pacer.metrics() if guard.pacer else dict(paced=False),ids=[x["row"]["id"] for x in selected],frames=[x["frames"] for x in selected],targets=[len(x[1]) for x in examples],loss_single=losses1,loss_true=losses2,max_logit_abs=logit_error,relative_grad=relative_grad,relative_adamw_update=relative_update,peak_reserved_gib=torch.cuda.max_memory_reserved()/2**30)
         write(r/"smoke-result.json",out)
         print(json.dumps(out,indent=2))
         return
@@ -173,11 +181,14 @@ def main():
             assert torch.isfinite(v)
             v.backward();del outs,v
         else:
-            for ex in examples:
+            for i,ex in enumerate(examples):
+                # A micro-batch cooling pause leaves accumulated gradients intact.
+                if i:guard()
                 l,v=single(b,ex)
                 assert torch.isfinite(v)
                 (v/len(examples)).backward()
                 del l,v
+        guard()
         g=torch.nn.utils.clip_grad_norm_(b.parameters(),1.)
         assert torch.isfinite(g) and float(g)>0
         opt.step();updates+=1
@@ -185,7 +196,7 @@ def main():
             total_frames+=sum(x[0].shape[1] for x in examples)
             total_targets+=sum(len(x[1]) for x in examples)
         if (off+a.batch)%16==0:torch.cuda.empty_cache()
-    torch.cuda.synchronize();elapsed=time.monotonic()-start
+    torch.cuda.synchronize();guard(force=True);elapsed=time.monotonic()-start
     assert updates==120//a.batch and all(v.grad is None for v in q.model.parameters())
-    write(r/f"{a.mode}-batch{a.batch}-result.json",dict(state="passed",mode=a.mode,batch=a.batch,timed_examples=100,timed_updates=100//a.batch,seconds=elapsed,samples_per_second=100/elapsed,frames_per_second=total_frames/elapsed,targets_per_second=total_targets/elapsed,peak_reserved_gib=torch.cuda.max_memory_reserved()/2**30,peak_allocated_gib=torch.cuda.max_memory_allocated()/2**30))
+    write(r/f"{a.mode}-batch{a.batch}-result.json",dict(state="passed",mode=a.mode,batch=a.batch,timed_examples=100,timed_updates=100//a.batch,seconds=elapsed,samples_per_second=100/elapsed,frames_per_second=total_frames/elapsed,targets_per_second=total_targets/elapsed,peak_reserved_gib=torch.cuda.max_memory_reserved()/2**30,peak_allocated_gib=torch.cuda.max_memory_allocated()/2**30,thermal=guard.pacer.metrics() if guard.pacer else dict(paced=False)))
 if __name__=="__main__":main()
