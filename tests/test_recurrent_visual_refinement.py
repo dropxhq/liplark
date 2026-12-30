@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 import torch
 from torch import nn
@@ -18,6 +19,13 @@ class RecurrentVisualRefinementTests(unittest.TestCase):
                 m = RecurrentVisualRefiner(32, 16, depth=depth, shared=shared)
                 self.assertTrue(torch.equal(m(x), x))
                 self.assertEqual(m(x).shape, x.shape)
+
+    def test_initial_identity_large_finite_half_features(self):
+        x = torch.linspace(35000, 45000, 32).half().expand(1, 5, 32).contiguous()
+        for shared in (True, False):
+            with self.subTest(shared=shared):
+                m = RecurrentVisualRefiner(32, 16, depth=4, shared=shared).half()
+                self.assertTrue(torch.equal(m(x), x))
 
     def test_equal_parameter_count_shared_and_untied_depth_compute(self):
         a = RecurrentVisualRefiner(32, 16, depth=1)
@@ -91,6 +99,18 @@ class RecurrentVisualRefinementTests(unittest.TestCase):
         for p, q in zip(m.parameters(), m2.parameters()):
             torch.testing.assert_close(p, q, rtol=0, atol=0)
         self.assertTrue(all(p.grad is None for p in head.parameters()))
+
+    def test_smoke_does_not_change_rng_and_ignores_default_device(self):
+        rng = torch.random.get_rng_state().clone()
+        with torch.device("meta"):
+            result = smoke(depth=1, shared=True, steps=1)
+        self.assertEqual(result["optimizer_steps"], 1)
+        self.assertTrue(torch.equal(rng, torch.random.get_rng_state()))
+
+    def test_smoke_rejects_nonidentity(self):
+        with patch.object(RecurrentVisualRefiner, "forward", lambda self, x: x + 1):
+            with self.assertRaisesRegex(RuntimeError, "exact identity"):
+                smoke(depth=1, shared=True, steps=1)
 
     def test_synthetic_ctc_train(self):
         for shared in (True, False):
