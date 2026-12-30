@@ -53,7 +53,9 @@ class ResidualTemporalBlock(nn.Module):
     def forward(self, current: torch.Tensor, original: torch.Tensor) -> torch.Tensor:
         if current.shape != original.shape:
             raise ValueError("Current and original feature shapes must match")
-        z = F.gelu(self.input_projection(self.norm((current + original) * 0.5)))
+        # Scale before addition to avoid overflow on finite FP16 features.
+        midpoint = current * 0.5 + original * 0.5
+        z = F.gelu(self.input_projection(self.norm(midpoint)))
         z = F.gelu(self.temporal(z.transpose(1, 2)).transpose(1, 2))
         z = F.gelu(self.mix(z))
         return current + self.output_projection(z) * self.residual_scale
@@ -114,12 +116,19 @@ def smoke(depth: int, shared: bool, steps: int, seed: int = 112) -> dict:
     """
     if type(steps) is not int or steps < 1:
         raise ValueError("steps must be positive")
-    torch.manual_seed(seed)
+    # Do not alter the caller's CPU RNG or default device; this fixture is CPU-only.
+    with torch.device("cpu"), torch.random.fork_rng(devices=[]):
+        torch.default_generator.manual_seed(seed)
+        return _smoke(depth, shared, steps)
+
+
+def _smoke(depth: int, shared: bool, steps: int) -> dict:
     model = RecurrentVisualRefiner(32, 16, 7, depth=depth, shared=shared)
     head = nn.Linear(32, 7).eval().requires_grad_(False)
     features = torch.randn(1, 24, 32)
     target = torch.tensor([1, 2, 3, 2, 5], dtype=torch.long)
-    assert torch.equal(model(features), features)
+    if not torch.equal(model(features), features):
+        raise RuntimeError("Refiner is not an exact identity at initialization")
     original_head = {k: v.clone() for k, v in head.state_dict().items()}
     initial = [block.output_projection.weight.detach().clone() for block in model.blocks]
     opt = torch.optim.AdamW(model.parameters(), lr=1e-3)
@@ -137,13 +146,17 @@ def smoke(depth: int, shared: bool, steps: int, seed: int = 112) -> dict:
             raise RuntimeError("Missing or non-finite refiner gradient")
         opt.step()
         losses.append(float(loss.detach()))
-    assert all(
+    if not all(
         not torch.equal(old, block.output_projection.weight) for old, block in zip(initial, model.blocks)
-    )
-    assert all(torch.equal(value, head.state_dict()[key]) for key, value in original_head.items())
-    assert all(p.grad is None for p in head.parameters())
+    ):
+        raise RuntimeError("A refiner block did not update")
+    if not all(torch.equal(value, head.state_dict()[key]) for key, value in original_head.items()):
+        raise RuntimeError("Frozen head weights changed")
+    if not all(p.grad is None for p in head.parameters()):
+        raise RuntimeError("Frozen head received gradients")
     counts = {int(state["step"].item()) for state in opt.state.values()}
-    assert counts == {steps}
+    if len(opt.state) != len(list(model.parameters())) or counts != {steps}:
+        raise RuntimeError("Unexpected optimizer step counts")
     return {
         "depth": depth,
         "shared": shared,
