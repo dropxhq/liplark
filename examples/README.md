@@ -48,3 +48,16 @@ nice -n 15 python -m training.experiments.cuda_true_batch_probe --data "$DATA" -
 ```
 
 先确认 `smoke-result.json` 通过，再运行测速。结果见 `accum-batch4-result.json` 的 `thermal` 字段。详见[温控阈值与计时说明](../docs/cuda-thermal-pacing.md)。
+
+## Experimental recursive visual feature module
+
+The frozen-feature refiner has a standalone synthetic CPU smoke test (no
+models or data downloaded):
+
+```sh
+uv run --locked python -m training.experiments.recurrent_visual_refinement --smoke --depth 4
+uv run --locked python -m training.experiments.recurrent_visual_refinement --smoke --depth 4 --untied
+```
+
+See [the research note](../docs/recurrent-visual-refinement.md) for tensor
+interfaces and limitations. The module is not integrated into live input.
